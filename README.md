@@ -5,7 +5,7 @@
 ## 打开与使用
 
 1. 安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。确保后两个程序已加入 PATH。
-2. 保留完整的 `dist\AWS-Unite` 目录。确认同级 `config\connections.local.json` 已配置后，双击 `AWS-Unite.exe`。启动时只加载本机配置，不会自动登录、刷新凭证或连接数据库。
+2. 保留完整的版本程序目录，例如 `dist\AWS-Unite-v0.0.1`。确认同级 `config\connections.local.json` 已配置后，双击 `AWS-Unite.exe`。启动时只加载本机配置，不会自动登录、刷新凭证或连接数据库。
 3. 在 UAT 或 PRD 卡片上点 **检测状态**。凭证无效时，点 **登录 / 刷新凭证**，在浏览器中完成 SSO 授权。若提前关闭了授权页，点 **取消登录**，再点 **重新登录**。已显示 **登录失败** 时可直接重试。
 4. 选择 **人工连接** 或 **Agent 连接**，核对表格上方的环境和方案。可连接单行、勾选多行或一键启动当前组。
 5. 等到隧道显示 **已启动**，点击地址复制到客户端。**已连接** 表示本地已有 TCP 客户端，数据库登录结果请在客户端查看。
@@ -28,11 +28,11 @@
 - UAT 和 PRD 分别对应 `aws-sso-login.sh` 和 `aws-sso-login-prd.sh`。Python 调用 AWS CLI 完成登录、导出临时凭证和 STS 身份校验。刷新只替换目标 profile，在写入前备份已有内容，保留其他配置段。
 - 默认凭证文件为 `~/.aws/credentials`，可通过 `AWS_SHARED_CREDENTIALS_FILE` 指定。备份为同目录的 `credentials.aws-unite.bak`，同样需要保密。登录使用临时配置，保留 `~/.aws/config`。
 - 源码使用 `aws-unit-backend/config/connections.local.json`，打包版使用 EXE 旁的 `config/connections.local.json`。Git 只收录脱敏示例。新机器请按[配置指南](docs/guide/configuration.md)导入脚本或填写模板。
-- 本机配置和日志由 Git 忽略。给其他人使用时，请发送构建生成的 `dist\AWS-Unite-share.zip`，里面只包含程序和配置模板。
+- 本机配置和日志由 Git 忽略。给其他人使用时，请发送构建生成的 `dist\AWS-Unite-v版本号.zip`，源码目录存在 `connections.local.json` 时，程序目录和 ZIP 都会包含该文件。
 
 ## 查看本地日志
 
-双击 EXE 后，程序会在 EXE 所在目录创建 `logs\activity.log`。例如，在本机运行打包版时，查看 `dist\AWS-Unite\logs\activity.log`。从源码启动时，查看 `aws-unit-backend\logs\activity.log`。
+双击 EXE 后，程序会在 EXE 所在目录创建 `logs\activity.log`。例如，在本机运行打包版时，查看 `dist\AWS-Unite-v0.0.1\logs\activity.log`。从源码启动时，查看 `aws-unit-backend\logs\activity.log`。
 
 文件按时间记录应用启动、凭证操作、隧道状态变化和错误。单个文件约 500 KB，最多保留 3 份轮转备份。请将程序解压到当前用户有写入权限的目录。
 
@@ -79,31 +79,47 @@ npm run build
 
 ## 打包为 Windows 桌面程序
 
-打包会把 Python 后端、Python 运行环境和构建后的 Vue 界面整合为可分发的桌面程序。使用者双击 EXE 即可打开界面，无需安装 Python、Node.js，也无需手动启动前后端服务。运行电脑仍需安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。
+打包会将 Python 后端、Python 运行环境和构建后的 Vue 界面整合为桌面程序。运行电脑无需安装 Python 或 Node.js，仍需安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。
 
-完成上面的开发环境准备和连接配置后，先从托盘退出已运行的应用，再执行打包命令。脚本会自动构建前端并生成桌面程序。
+先提交源码、脚本和文档改动，再运行打包命令。脚本会检查 Git 状态，确保标签能定位本次构建的代码。由 Git 忽略的本机连接配置不需要提交。
 
 ```powershell
 pwsh -NoProfile -File packaging/build.ps1
 ```
 
-打包产物位于以下目录。
+默认从 `v0.0.1` 开始，后续按已有本地标签和版本产物递增修订号，例如 `v0.0.2`。需要发布新功能时，可以显式指定 `v0.1.0`。版本号采用 `v0.0.1` 格式。
+
+```powershell
+pwsh -NoProfile -File packaging/build.ps1 -Version v0.1.0
+```
+
+成功后生成以下内容。
 
 ```text
 dist/
-├─ AWS-Unite-share.zip       可直接分发的压缩包
-└─ AWS-Unite/
-   ├─ AWS-Unite.exe          双击启动，使用图形窗口模式
-   ├─ _internal/             运行所需的依赖与前端资源
+├─ AWS-Unite-v0.0.1.zip
+└─ AWS-Unite-v0.0.1/
+   ├─ AWS-Unite.exe
+   ├─ _internal/
+   ├─ release.json
    └─ config/
-      └─ connections.example.json
+      ├─ connections.example.json
+      └─ connections.local.json
 ```
 
-**分发时发送 `dist\AWS-Unite-share.zip` 即可。** 脚本会将完整的 `AWS-Unite` 程序文件夹和配置模板打包，排除本机配置、日志和快捷方式。收件人解压后，先按[配置指南](docs/guide/configuration.md)准备 `config\connections.local.json`，再双击 `AWS-Unite.exe`。
+源码目录存在 `aws-unit-backend\config\connections.local.json` 时，程序目录和 ZIP 都会包含该文件。它仍由 Git 忽略。`release.json` 记录版本、代码提交和构建时间，不包含配置文件内容。
 
-请完整保留文件夹中的 `_internal`、`config` 等内容。单独发送 `AWS-Unite.exe` 无法运行。对方电脑仍需安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin，并使用自己的 AWS 账号完成 SSO 授权。
+**分发时发送对应版本的 ZIP 即可。** ZIP 内直接放置 `AWS-Unite.exe`、`_internal`、`config` 和 `release.json`，没有额外的 `AWS-Unite` 目录。请解压到单独的日常使用目录，再双击 EXE。首次启动后，日志写入 EXE 同级的 `logs/activity.log`。
 
-每次完整打包都会重建 `dist\AWS-Unite`，清除该目录中的旧日志和本机配置。请将 ZIP 解压到单独的日常使用目录，在那里配置和运行程序。只生成 ZIP 时，可运行 `pwsh -NoProfile -File packaging/build.ps1 -ShareOnly`。
+完整打包先在临时目录构建，成功后清理 `dist` 下旧的 `AWS-Unite-v版本号` 程序目录和旧版 `AWS-Unite` 目录，再放入新版本。旧 ZIP 会保留。旧目录中的运行日志和配置会一起删除，请在独立目录日常使用。如果旧版本仍在运行，脚本会提示先从托盘退出。
+
+构建成功后，脚本在本次提交上创建带说明的本地 Git 标签。构建失败不会创建标签，已有标签和 ZIP 不会覆盖。脚本不自动提交或推送，当前尚未提交的改动需先提交后才能进行正式打包。
+
+只生成 ZIP 时，可以追加 `-ShareOnly`，此时保留 `dist` 下已有的程序目录，同样在成功后创建本地版本标签。
+
+```powershell
+pwsh -NoProfile -File packaging/build.ps1 -ShareOnly
+```
 
 ## 文档预览与构建
 

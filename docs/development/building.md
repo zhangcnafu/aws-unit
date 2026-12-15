@@ -47,28 +47,52 @@ npm.cmd run build
 
 ## 打包与交付
 
-完整打包会重建 `dist\AWS-Unite`，清除该目录中的旧日志和本机配置。请将程序解压到单独的日常使用目录，在那里配置和运行。若当前正在运行构建目录中的 EXE，请先从托盘退出。
+正式构建要求源码、脚本和文档均已提交。`connections.local.json`、日志和构建目录由 Git 忽略，不需要提交。构建期间请避免修改代码或切换提交。脚本不会自动执行 commit 或 push。
 
 ```powershell
 pwsh -NoProfile -File packaging/build.ps1
 ```
 
-构建目录中有 `AWS-Unite.exe`、`_internal` 和 `config`。配置目录只提供 `connections.example.json` 模板。首次运行会在 EXE 旁创建 `logs\activity.log`。
+### 版本和 Git 标签
 
-分发时使用 `dist\AWS-Unite-share.zip`。脚本打包程序和配置模板，排除本机配置、日志和快捷方式。收件人解压后需自行准备 `config\connections.local.json`。如果只需要生成 ZIP，可执行以下命令，脚本会在 `build\distribution` 中构建，保留现有 `dist\AWS-Unite` 目录。
+使用 `v0.0.1`、`v0.0.2` 这样的版本名。没有版本标签时默认从 `v0.0.1` 开始，每次递增已有本地正式版本的修订号。已经生成的版本目录和 ZIP 也会参与版本选择，避免覆盖。
+
+按语义化版本的惯例，修复递增修订号，兼容的新功能可递增次版本号，不兼容的变更可递增主版本号。功能发布时可显式指定版本。
+
+```powershell
+pwsh -NoProfile -File packaging/build.ps1 -Version v0.1.0
+```
+
+标签在产物生成成功后创建，使用 annotated tag，指向构建前确认的当前提交。脚本再次检查构建期间的 Git 状态。版本已存在时停止，不覆盖旧标签或旧 ZIP。
+
+标签仅保存在本地。要在其他电脑构建，应先自行同步所需标签。工作目录包含未提交改动时，提交后重新运行打包命令。
+
+### 目录和 ZIP 内容
+
+程序目录为 `dist/AWS-Unite-v0.0.1/`，压缩包为 `dist/AWS-Unite-v0.0.1.zip`。ZIP 内直接包含 EXE、`_internal`、`config` 和 `release.json`，没有额外的外层文件夹。解压时请选择单独的使用目录。
+
+脚本会将源码目录存在的 `aws-unit-backend/config/connections.local.json` 原样复制进程序目录及 ZIP。不存在时只提供配置模板。Git 标签定位的是代码，本机配置不在标签中。`release.json` 记录版本、提交、构建时间和是否包含本机配置，不记录配置内容。
+
+构建成功后，完整打包会删除 `dist` 下旧的版本程序目录，包括 `AWS-Unite-v0.0.1`，并兼容清理旧式 `AWS-Unite-v.0.0.1` 和 `AWS-Unite` 目录。旧 ZIP 保留。请在独立的目录日常使用，避免下次打包清理运行日志和配置。
+
+旧目录被占用时，脚本会提示退出对应实例，不会自动结束其他路径的应用。如果出现 DLL 拒绝访问，请确认该目录中的应用和 WebView2 已退出。
+
+只需要生成 ZIP 时，可使用以下命令，保留 `dist` 中已有的程序目录。该模式也会创建本地标签。
 
 ```powershell
 pwsh -NoProfile -File packaging/build.ps1 -ShareOnly
 ```
 
-配置好本机文件后，可以在独立的隐藏窗口中检查启动流程。检查期间可以继续使用已打开的应用。
+### 手动启动检查
+
+配置好本机文件后，可以在独立的隐藏窗口检查启动流程。
 
 ```powershell
-$process = Start-Process -FilePath '.\dist\AWS-Unite\AWS-Unite.exe' -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+$process = Start-Process -FilePath '.\dist\AWS-Unite-v0.0.1\AWS-Unite.exe' -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
 $process.ExitCode
 ```
 
-返回 0 表示 WebView2 中的前端已向本机服务发出通过验证的状态请求。1 表示启动异常，可查看日志目录中的 `startup-test.log`。2 表示未收到状态请求。3 表示已有另一项启动检查正在运行。检查过程不会登录 AWS 或建立隧道。
+将路径中的版本替换为本次版本。返回 0 表示前端已向本机服务发出通过验证的状态请求。1 表示启动异常，可查看 EXE 同级 `logs/activity.log` 和 `startup-test.log`。2 表示未收到状态请求，3 表示另一个启动检查正在运行。启动检查不会登录 AWS 或建立隧道。
 
 ## 维护 VitePress
 
