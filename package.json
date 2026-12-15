@@ -1,0 +1,13 @@
+{
+  "name": "aws-unite",
+  "private": true,
+  "workspaces": ["aws-unit-front"],
+  "scripts": {
+    "dev": "npm run dev -w aws-unit-front",
+    "build": "npm run build -w aws-unit-front",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": { "vitepress": "1.6.4" }
+}

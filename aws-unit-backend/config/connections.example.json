@@ -1,0 +1,66 @@
+{
+  "identities": {
+    "UAT": {
+      "source": "SSO.UAT",
+      "profile": "Example_UAT",
+      "account": "000000000000",
+      "role": "Example_UAT",
+      "region": "ap-southeast-3",
+      "url": "https://example.awsapps.com/start"
+    },
+    "PRD": {
+      "source": "SSO.PRD",
+      "profile": "Example_PRD",
+      "account": "000000000000",
+      "role": "Example_PRD",
+      "region": "ap-southeast-3",
+      "url": "https://example.awsapps.com/start"
+    }
+  },
+  "routes": [
+    {
+      "id": "human-UAT",
+      "env": "UAT",
+      "mode": "human",
+      "group": "默认",
+      "name": "示例数据库",
+      "local": 15435,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "db.example.invalid"
+    },
+    {
+      "id": "human-PRD",
+      "env": "PRD",
+      "mode": "human",
+      "group": "默认",
+      "name": "示例数据库",
+      "local": 15432,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "db.example.invalid"
+    },
+    {
+      "id": "agent-UAT",
+      "env": "UAT",
+      "mode": "agent",
+      "group": "默认",
+      "name": "示例数据库",
+      "local": 25435,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "db.example.invalid"
+    },
+    {
+      "id": "agent-PRD",
+      "env": "PRD",
+      "mode": "agent",
+      "group": "默认",
+      "name": "示例数据库",
+      "local": 25432,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "db.example.invalid"
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+from collections import deque
+from datetime import datetime
+import logging
+import shutil
+import threading
+import time
+import psutil
+from .credentials import Credentials, Failure, verify
+from .processes import Tunnel, occupied
+
+
+def error_text(exc):
+    return str(exc) if isinstance(exc, Failure) else "操作失败，请检查本机配置和依赖"
+
+
+class Manager:
+    def __init__(self, catalog, credentials=None):
+        self.catalog = catalog
+        self.credentials = credentials or Credentials()
+        self.auth = {k: dict(status="未检测", error="", expires=None, checked=None, role=v.role)
+                     for k, v in catalog.identities.items()}
+        self.rows = {r.id: dict(**r.model_dump(exclude={"target"}), status="待连接", clients=None,
+                                error="", started=None) for r in catalog.routes}
+        self.routes = {r.id: r for r in catalog.routes}
+        self.active = {}
+        self.pending = {}
+        self.logs = deque(maxlen=200)
+        self.lock = threading.RLock()
+        self.closing = threading.Event()
+        self.deps = {x: bool(shutil.which(x)) for x in ("aws", "session-manager-plugin")}
+        self.log("应用就绪", f"已载入 {len(self.rows)} 条转发配置")
+
+    def log(self, name, message, level="info"):
+        with self.lock:
+            self.logs.appendleft(dict(time=datetime.now().strftime("%H:%M:%S"), name=name, message=message, level=level))
+            logging.info("%s | %s", name, message)
+
+    def state(self):
+        with self.lock:
+            for item in self.auth.values():
+                if (item["status"] == "有效" and item["expires"]
+                        and datetime.fromisoformat(item["expires"]).timestamp() <= time.time()):
+                    item.update(status="已过期", expires=None, error="请重新登录或检测凭证")
+            return dict(auth={k: v.copy() for k, v in self.auth.items()},
+                        routes=[v.copy() for v in self.rows.values()], logs=list(self.logs), deps=self.deps)
+
+    def authenticate(self, env, login=False):
+        with self.lock:
+            if env not in self.auth:
+                raise Failure("环境不存在")
+            item = self.auth[env]
+            if item["status"] in ("登录中", "刷新中", "检测中"):
+                raise Failure("该环境正在处理")
+            item.update(status="登录中" if login else "检测中", error="", expires=None)
+            self.log(env, "等待浏览器授权" if login else "正在检测凭证")
+            threading.Thread(target=self._authenticate, args=(env, login), daemon=True).start()
+
+    def _authenticate(self, env, login):
+        ident = self.catalog.identities[env]
+        item = self.auth[env]
+        try:
+            if login:
+                expires = self.credentials.refresh(ident, lambda stage: item.update(status=stage))
+            else:
+                verify(ident, self.credentials.path)
+                expires = item["expires"]
+            with self.lock:
+                item.update(status="有效", expires=expires, checked=time.time())
+                self.log(env, "凭证已刷新并验证" if login else "凭证有效")
+        except Exception as exc:
+            self.fail_auth(env, exc)
+
+    def fail_auth(self, env, exc):
+        with self.lock:
+            error = error_text(exc)
+            self.auth[env].update(status="已过期" if error == "凭证已过期" else "检测失败",
+                                  error=error, checked=time.time(), expires=None)
+            self.log(env, error, "error")
+
+    def set_row(self, key, status, clients=None, error=""):
+        row = self.rows[key]
+        if (row["status"], row["error"], row["clients"]) != (status, error, clients):
+            self.log(f'{row["env"]} · {row["local"]}', error or status + (f" · {clients} 个客户端" if clients else ""),
+                     "error" if error else "info")
+        row.update(status=status, clients=clients, error=error)
+
+    def connect(self, ids):
+        with self.lock:
+            routes = [self.routes[key] for key in dict.fromkeys(ids)]
+            if not routes or len({(r.env, r.mode, r.group) for r in routes}) != 1:
+                raise Failure("请选择同一环境、模块和方案的连接")
+            env = routes[0].env
+            if self.auth[env]["status"] in ("登录中", "刷新中", "检测中"):
+                raise Failure("请等待凭证操作完成")
+            batch = {}
+            for r in routes:
+                if r.id in self.active or r.id in self.pending:
+                    continue
+                if any(self.routes[k].local == r.local for k in [*self.active, *self.pending]) or occupied(r.local):
+                    self.set_row(r.id, "端口冲突", error=f"端口 {r.local} 已占用，请先断开冲突连接")
+                    continue
+                self.pending[r.id] = batch[r.id] = object()
+                self.set_row(r.id, "启动中")
+            if batch:
+                threading.Thread(target=self._start, args=(env, batch), daemon=True).start()
+
+    def _start(self, env, batch):
+        ident = self.catalog.identities[env]
+        try:
+            verify(ident, self.credentials.path)
+            with self.lock:
+                if self.auth[env]["status"] not in ("登录中", "刷新中", "检测中"):
+                    self.auth[env].update(status="有效", error="", checked=time.time())
+        except Exception as exc:
+            with self.lock:
+                if self.auth[env]["status"] not in ("登录中", "刷新中", "检测中"):
+                    self.fail_auth(env, exc)
+                for key, ticket in batch.items():
+                    if self.pending.get(key) is ticket:
+                        del self.pending[key]
+                        self.set_row(key, "启动失败", error=error_text(exc))
+            return
+        for key, ticket in batch.items():
+            with self.lock:
+                if self.pending.get(key) is not ticket or self.closing.is_set():
+                    continue
+                del self.pending[key]
+                try:
+                    route = self.routes[key]
+                    if occupied(route.local):
+                        raise Failure("端口冲突")
+                    self.active[key] = Tunnel(route, ident, self.credentials.path)
+                    self.rows[key]["started"] = time.time()
+                except Exception as exc:
+                    self.set_row(key, "启动失败", error=error_text(exc))
+
+    def disconnect(self, keys):
+        with self.lock:
+            for key in list(keys):
+                self.pending.pop(key, None)
+                tunnel = self.active.pop(key, None)
+                if tunnel:
+                    tunnel.stop()
+                self.rows[key]["started"] = None
+                self.set_row(key, "已断开")
+
+    def inspect(self):
+        with self.lock:
+            if not self.active:
+                return
+            current = self.active.copy()
+        try:
+            sockets = psutil.net_connections(kind="tcp")
+        except (OSError, psutil.Error):
+            sockets = None
+        with self.lock:
+            for key, tunnel in current.items():
+                if self.active.get(key) is not tunnel:
+                    continue
+                try:
+                    if sockets is None and tunnel.proc.poll() is None:
+                        self.set_row(key, "检测中", error="无法读取本机 TCP 状态")
+                        continue
+                    status, clients = tunnel.status(sockets)
+                    if status != "已启动" and time.time() - self.rows[key]["started"] > 45:
+                        raise Failure(tunnel.error or "本地监听未就绪或已中断")
+                    self.set_row(key, status, clients)
+                except Exception as exc:
+                    self.active.pop(key).stop()
+                    self.rows[key]["started"] = None
+                    self.set_row(key, "启动失败", error=error_text(exc))
+
+    def watch(self):
+        while not self.closing.wait(1.5):
+            self.inspect()
+
+    def shutdown(self):
+        self.closing.set()
+        with self.lock:
+            self.disconnect([*self.active, *self.pending])
