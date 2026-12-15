@@ -5,8 +5,10 @@ import shutil
 import threading
 import time
 import psutil
-from .credentials import Credentials, Failure, verify
+from .credentials import Credentials, Failure, LoginCancelled, verify
 from .processes import Tunnel, occupied
+
+AUTH_BUSY = ("登录中", "取消中", "刷新中", "检测中")
 
 
 def error_text(exc):
@@ -24,6 +26,7 @@ class Manager:
         self.routes = {r.id: r for r in catalog.routes}
         self.active = {}
         self.pending = {}
+        self.logins = {}
         self.logs = deque(maxlen=200)
         self.lock = threading.RLock()
         self.closing = threading.Event()
@@ -33,7 +36,8 @@ class Manager:
     def log(self, name, message, level="info"):
         with self.lock:
             self.logs.appendleft(dict(time=datetime.now().strftime("%H:%M:%S"), name=name, message=message, level=level))
-            logging.info("%s | %s", name, message)
+            logger = logging.getLogger("aws_unite.activity")
+            logger.log(logging.ERROR if level == "error" else logging.INFO, "%s | %s", name, message)
 
     def state(self):
         with self.lock:
@@ -49,31 +53,63 @@ class Manager:
             if env not in self.auth:
                 raise Failure("环境不存在")
             item = self.auth[env]
-            if item["status"] in ("登录中", "刷新中", "检测中"):
+            if item["status"] in AUTH_BUSY:
                 raise Failure("该环境正在处理")
+            if login and self.logins:
+                raise Failure("请先完成或取消另一环境的登录")
+            cancel = threading.Event() if login else None
+            worker = threading.Thread(target=self._authenticate, args=(env, cancel), daemon=True)
+            if login:
+                self.logins[env] = (cancel, worker)
             item.update(status="登录中" if login else "检测中", error="", expires=None)
             self.log(env, "等待浏览器授权" if login else "正在检测凭证")
-            threading.Thread(target=self._authenticate, args=(env, login), daemon=True).start()
+            worker.start()
 
-    def _authenticate(self, env, login):
+    def cancel_login(self, env):
+        with self.lock:
+            if env not in self.logins or self.auth[env]["status"] != "登录中":
+                raise Failure("当前没有等待授权的登录，请查看最新状态")
+            self.logins[env][0].set()
+            self.auth[env]["status"] = "取消中"
+
+    def _authenticate(self, env, cancel):
         ident = self.catalog.identities[env]
         item = self.auth[env]
+
+        def progress(stage):
+            # Serialize the transition to credential export with cancel_login.
+            with self.lock:
+                if cancel.is_set():
+                    raise LoginCancelled()
+                item.update(status=stage)
+
+        error = None
         try:
-            if login:
-                expires = self.credentials.refresh(ident, lambda stage: item.update(status=stage))
+            if cancel is not None:
+                expires = self.credentials.refresh(ident, progress, cancel)
             else:
                 verify(ident, self.credentials.path)
                 expires = item["expires"]
-            with self.lock:
-                item.update(status="有效", expires=expires, checked=time.time())
-                self.log(env, "凭证已刷新并验证" if login else "凭证有效")
         except Exception as exc:
-            self.fail_auth(env, exc)
+            error = exc
+        with self.lock:
+            if cancel is not None:
+                self.logins.pop(env, None)
+                if cancel.is_set() or isinstance(error, LoginCancelled):
+                    item.update(status="已取消", error="", expires=None, checked=None)
+                    self.log(env, "已取消登录，保留原有凭证")
+                    return
+            if error is not None:
+                self.fail_auth(env, error, login=cancel is not None)
+                return
+            item.update(status="有效", expires=expires, checked=time.time())
+            self.log(env, "凭证已刷新并验证" if cancel is not None else "凭证有效")
 
-    def fail_auth(self, env, exc):
+    def fail_auth(self, env, exc, login=False):
         with self.lock:
             error = error_text(exc)
-            self.auth[env].update(status="已过期" if error == "凭证已过期" else "检测失败",
+            status = "登录失败" if login else "检测失败"
+            self.auth[env].update(status="已过期" if error == "凭证已过期" else status,
                                   error=error, checked=time.time(), expires=None)
             self.log(env, error, "error")
 
@@ -90,7 +126,7 @@ class Manager:
             if not routes or len({(r.env, r.mode, r.group) for r in routes}) != 1:
                 raise Failure("请选择同一环境、模块和方案的连接")
             env = routes[0].env
-            if self.auth[env]["status"] in ("登录中", "刷新中", "检测中"):
+            if self.auth[env]["status"] in AUTH_BUSY:
                 raise Failure("请等待凭证操作完成")
             batch = {}
             for r in routes:
@@ -109,11 +145,11 @@ class Manager:
         try:
             verify(ident, self.credentials.path)
             with self.lock:
-                if self.auth[env]["status"] not in ("登录中", "刷新中", "检测中"):
+                if self.auth[env]["status"] not in AUTH_BUSY:
                     self.auth[env].update(status="有效", error="", checked=time.time())
         except Exception as exc:
             with self.lock:
-                if self.auth[env]["status"] not in ("登录中", "刷新中", "检测中"):
+                if self.auth[env]["status"] not in AUTH_BUSY:
                     self.fail_auth(env, exc)
                 for key, ticket in batch.items():
                     if self.pending.get(key) is ticket:
@@ -177,4 +213,11 @@ class Manager:
     def shutdown(self):
         self.closing.set()
         with self.lock:
+            waiting = []
+            for env, (cancel, worker) in self.logins.items():
+                if self.auth[env]["status"] in ("登录中", "取消中"):
+                    cancel.set()
+                    waiting.append(worker)
             self.disconnect([*self.active, *self.pending])
+        for worker in waiting:
+            worker.join(timeout=2)

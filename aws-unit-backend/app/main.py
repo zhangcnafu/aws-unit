@@ -1,6 +1,5 @@
 import logging
 from logging.handlers import RotatingFileHandler
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 import secrets
@@ -18,14 +17,34 @@ FROZEN = getattr(sys, "frozen", False)
 BASE = Path(sys.executable).parent if FROZEN else Path(__file__).parents[1]
 FRONT = Path(sys._MEIPASS) / "front" if FROZEN else BASE.parent / "aws-unit-front" / "dist"
 CONFIG = BASE / "config" / "connections.local.json"
-LOGS = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "AWS Unite" / "logs"
+LOGS = BASE / "logs"
+activity = logging.getLogger("aws_unite.activity")
+
+
+def configure_logging():
+    if activity.handlers:
+        return
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(LOGS / "activity.log", maxBytes=500_000,
+                                      backupCount=3, encoding="utf-8")
+    except OSError:
+        raise RuntimeError(f"无法写入日志，请将程序放到有写入权限的文件夹。\n{LOGS}") from None
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    activity.addHandler(handler)
+    activity.setLevel(logging.INFO)
+    activity.propagate = False
 
 
 def load_manager():
-    LOGS.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
-                        handlers=[RotatingFileHandler(LOGS / "activity.log", maxBytes=500_000, backupCount=3, encoding="utf-8")])
-    return Manager(Catalog.model_validate_json(CONFIG.read_text(encoding="utf-8-sig")))
+    configure_logging()
+    try:
+        catalog = Catalog.model_validate_json(CONFIG.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        # Avoid logging the validation exception, which can include profile values.
+        activity.error("启动失败 | 无法读取连接配置 %s (%s)", CONFIG.name, type(exc).__name__)
+        raise RuntimeError(f"无法读取连接配置，请检查文件及格式。\n{CONFIG}") from None
+    return Manager(catalog)
 
 
 class Selection(BaseModel):
@@ -73,9 +92,12 @@ def create_app(manager, token="", port=8765):
 
     @app.post("/api/auth/{env}/{action}")
     def auth(env: str, action: str):
-        if action not in ("check", "login"):
+        if action == "cancel":
+            manager.cancel_login(env)
+        elif action in ("check", "login"):
+            manager.authenticate(env, action == "login")
+        else:
             raise HTTPException(404)
-        manager.authenticate(env, action == "login")
         return manager.state()
 
     @app.post("/api/tunnels/{action}")

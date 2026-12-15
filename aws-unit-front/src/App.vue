@@ -26,10 +26,11 @@ const active = (r:Route)=>['已启动','启动中','检测中'].includes(r.statu
 const running = computed(()=>state.value?.routes.filter(active) || [])
 const currentLive = computed(()=>rows.value.filter(active))
 const allChecked = computed(()=>rows.value.length>0 && selected.value.length===rows.value.length)
-const busy = (s:string)=>['登录中','刷新中','检测中'].includes(s)
+const busy = (s:string)=>['登录中','取消中','刷新中','检测中'].includes(s)
+const loginPending = computed(()=>Object.values(state.value?.auth ?? {}).some(item=>['登录中','取消中','刷新中'].includes(item.status)))
 const tone = (s:string)=>['有效','已启动'].includes(s)?'ok':
-  ['启动中','检测中','刷新中','登录中'].includes(s)?'busy':
-  ['启动失败','检测失败','端口冲突','已过期'].includes(s)?'bad':'idle'
+  ['启动中','检测中','刷新中','登录中','取消中'].includes(s)?'busy':
+  ['启动失败','登录失败','检测失败','端口冲突','已过期'].includes(s)?'bad':'idle'
 function remaining(value:string){
   const min=Math.ceil((Date.parse(value)-clock.value)/60000)
   if(min<=0)return '已到期，请重新检测'
@@ -102,10 +103,13 @@ async function copy(r:Route){
             </div>
           </div>
           <div class="credentialActions">
-            <button :disabled="offline||busy(state.auth[key].status)" @click="refresh('auth/'+key+'/login')">登录 / 刷新凭证</button>
+            <button v-if="state.auth[key].status==='登录中'" :disabled="offline||updating" @click="refresh('auth/'+key+'/cancel')">取消登录</button>
+            <button v-else :disabled="offline||updating||loginPending||busy(state.auth[key].status)" @click="refresh('auth/'+key+'/login')">{{['已取消','登录失败','已过期'].includes(state.auth[key].status)?'重新登录':'登录 / 刷新凭证'}}</button>
             <button class="link" :disabled="offline||busy(state.auth[key].status)" @click="refresh('auth/'+key+'/check')">检测状态</button>
           </div>
-          <div class="authHint" v-if="state.auth[key].status==='登录中'">请在浏览器中完成 SSO 授权</div>
+          <div class="authHint" v-if="state.auth[key].status==='登录中'">请在浏览器中授权。若已关闭页面，点「取消登录」后重试。</div>
+          <div class="authHint" v-else-if="state.auth[key].status==='已取消'">已停止等待授权，原有凭证未修改。</div>
+          <div class="authHint" v-else-if="state.auth[key].status==='取消中'">正在结束本次登录…</div>
           <div class="authHint error" v-else-if="state.auth[key].error">{{state.auth[key].error}}</div>
           <div class="authHint" v-else-if="state.auth[key].checked">
             {{state.auth[key].expires ? remaining(state.auth[key].expires!) : '上次检测 '+format(state.auth[key].checked!*1000)}}
@@ -171,7 +175,7 @@ async function copy(r:Route){
       <h2>转发方案</h2><p v-for="r in state.routes" :key="r.id">{{r.mode==='human'?'人工':'Agent'}} · {{r.env}} · {{r.group}} · {{r.name}} → {{r.local}}</p>
     </template>
     <template v-if="drawer==='使用帮助'">
-      <h2>1. 检测凭证</h2><p>选择相应环境的「检测状态」。如需刷新，点击「登录 / 刷新凭证」，在浏览器中授权并等待身份校验。</p>
+      <h2>1. 检测凭证</h2><p>选择相应环境的「检测状态」。如需刷新，点击「登录 / 刷新凭证」，在浏览器中授权并等待身份校验。若提前关闭授权页，点击「取消登录」，再点「重新登录」。</p>
       <h2>2. 选择连接</h2><p>人工和 Agent 使用独立端口。切换环境或连接方案不会关闭已有隧道。同一端口上切换端点前，请先断开原连接。</p>
       <h2>3. 使用本地地址</h2><p>点击地址即可复制。已启动表示本地监听就绪，已连接表示出现 TCP 连接。数据库认证由客户端完成。</p>
       <h2>4. 退出</h2><p>桌面窗口关闭后会收起至托盘。选择托盘菜单中的「退出」可结束所有托管的隧道。</p>

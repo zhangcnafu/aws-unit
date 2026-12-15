@@ -30,6 +30,7 @@
 | `GET /api/state` | 读取凭证、隧道、最近活动和依赖状态 |
 | `POST /api/auth/{env}/check` | 校验指定环境的现有身份 |
 | `POST /api/auth/{env}/login` | 提交登录和凭证刷新任务 |
+| `POST /api/auth/{env}/cancel` | 终止当前环境等待浏览器授权的登录进程，进入刷新阶段后返回 409 |
 | `POST /api/tunnels/start` | 以 `ids` 数组指定同一模块、环境和方案内的连接 |
 | `POST /api/tunnels/stop` | 取消或停止所选连接 |
 | `POST /api/tunnels/check` | 校验传入的连接 ID，并立即检查所有活动隧道 |

@@ -47,22 +47,28 @@ npm.cmd run build
 
 ## 打包与交付
 
-先关闭已有桌面实例，再运行构建。脚本会重新生成 `dist\AWS-Unite`。如其中的本地配置与源码配置不同，构建会停止，请先备份并核对两个文件。
+完整打包会重建 `dist\AWS-Unite`，清除该目录中的旧日志和本机配置。请将程序解压到单独的日常使用目录，在那里配置和运行。若当前正在运行构建目录中的 EXE，请先从托盘退出。
 
 ```powershell
 pwsh -NoProfile -File packaging/build.ps1
 ```
 
-输出目录中有 `AWS-Unite.exe`、`_internal` 和 `config`。本机有连接配置时会一并复制。请保留完整目录，向其他人分发前在副本中移除 `config\connections.local.json`，由使用者按授权自行配置。
+构建目录中有 `AWS-Unite.exe`、`_internal` 和 `config`。配置目录只提供 `connections.example.json` 模板。首次运行会在 EXE 旁创建 `logs\activity.log`。
 
-可以在已有本机配置、应用已退出的条件下做隐藏窗口启动检查。
+分发时使用 `dist\AWS-Unite-share.zip`。脚本打包程序和配置模板，排除本机配置、日志和快捷方式。收件人解压后需自行准备 `config\connections.local.json`。如果只需要生成 ZIP，可执行以下命令，脚本会在 `build\distribution` 中构建，保留现有 `dist\AWS-Unite` 目录。
+
+```powershell
+pwsh -NoProfile -File packaging/build.ps1 -ShareOnly
+```
+
+配置好本机文件后，可以在独立的隐藏窗口中检查启动流程。检查期间可以继续使用已打开的应用。
 
 ```powershell
 $process = Start-Process -FilePath '.\dist\AWS-Unite\AWS-Unite.exe' -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
 $process.ExitCode
 ```
 
-返回 0 表示 WebView2 中的前端已向本机服务发出通过验证的状态请求。1 表示启动异常，可查看日志目录中的 `startup-test.log`。2 表示未收到状态请求。3 表示已有实例。检查过程不会登录 AWS 或建立隧道。
+返回 0 表示 WebView2 中的前端已向本机服务发出通过验证的状态请求。1 表示启动异常，可查看日志目录中的 `startup-test.log`。2 表示未收到状态请求。3 表示已有另一项启动检查正在运行。检查过程不会登录 AWS 或建立隧道。
 
 ## 维护 VitePress
 

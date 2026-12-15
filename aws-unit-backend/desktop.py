@@ -11,7 +11,7 @@ import uvicorn
 import webview
 import win32api
 import win32event
-from app.main import CONFIG, FRONT, create_app, load_manager
+from app.main import FRONT, LOGS, activity, configure_logging, create_app, load_manager
 
 NAME = "AWS Unite"
 SMOKE = "--smoke-test" in sys.argv
@@ -27,18 +27,19 @@ def logo():
 
 
 def main():
-    event = win32event.CreateEvent(None, False, False, r"Local\AWSUnite.ShowWindow")
+    # Smoke tests use an isolated window and never signal a user's live instance.
+    name = r"Local\AWSUnite.SmokeTest" if SMOKE else r"Local\AWSUnite.ShowWindow"
+    event = win32event.CreateEvent(None, False, False, name)
     if win32api.GetLastError() == 183:
         if SMOKE:
             sys.exit(3)
         win32event.SetEvent(event)
         return
+    configure_logging()
+    activity.info("应用启动 | %s", "启动检查" if SMOKE else "桌面程序")
     if not (FRONT / "index.html").exists():
         raise RuntimeError("未找到前端资源，请先在项目根目录运行 npm run build。")
-    try:
-        manager = load_manager()
-    except Exception:
-        raise RuntimeError(f"无法读取连接配置，请检查文件及格式。\n{CONFIG}") from None
+    manager = load_manager()
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -100,18 +101,20 @@ def main():
         worker.join(5)
         manager.shutdown()
     if SMOKE and not app.state.first_request.is_set():
+        activity.error("启动检查 | 未收到界面状态请求")
         sys.exit(2)
+    activity.info("应用退出 | %s", "启动检查通过" if SMOKE else "桌面程序已关闭")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
+        if activity.handlers:
+            activity.error("启动异常 | %s", type(exc).__name__)
         if SMOKE:
-            import traceback
-            from app.main import LOGS
-            LOGS.mkdir(parents=True, exist_ok=True)
-            (LOGS / "startup-test.log").write_text(traceback.format_exc(), encoding="utf-8")
+            if activity.handlers:
+                (LOGS / "startup-test.log").write_text(f"启动检查失败 ({type(exc).__name__})，请查看 activity.log。", encoding="utf-8")
             sys.exit(1)
         message = str(exc) if type(exc) is RuntimeError else "应用启动失败，请检查 WebView2 运行时和程序文件。"
         ctypes.windll.user32.MessageBoxW(0, message, NAME, 16)

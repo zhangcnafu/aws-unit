@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from datetime import datetime, timezone
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -12,6 +13,38 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 class Failure(Exception):
     """Only curated messages may reach the UI."""
+
+
+class LoginCancelled(Exception):
+    """A pending authorization was cancelled locally."""
+
+
+def login_sso(source, env, cancel, timeout=300):
+    if cancel.is_set():
+        raise LoginCancelled()
+    with tempfile.TemporaryFile() as errors:
+        try:
+            proc = subprocess.Popen(
+                ["aws", "sso", "login", "--profile", source], env=env,
+                creationflags=NO_WINDOW, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=errors)
+        except FileNotFoundError:
+            raise Failure("未找到 AWS CLI") from None
+        deadline = time.monotonic() + timeout
+        try:
+            while proc.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise Failure("等待浏览器授权超时，请重新登录")
+                if cancel.wait(min(remaining, 0.15)):
+                    raise LoginCancelled()
+            if proc.returncode:
+                errors.seek(0)
+                raise Failure(aws_failure(errors.read()))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
 
 
 def aws_env(ident, credentials, config=None):
@@ -91,15 +124,15 @@ class Credentials:
         self.path = path or Path(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or Path.home()/".aws"/"credentials")
         self.lock = threading.Lock()
 
-    def refresh(self, ident, progress):
+    def refresh(self, ident, progress, cancel=None):
         if not self.lock.acquire(blocking=False):
             raise Failure("另一环境正在刷新，请稍后重试")
         try:
-            return self._refresh(ident, progress)
+            return self._refresh(ident, progress, cancel or threading.Event())
         finally:
             self.lock.release()
 
-    def _refresh(self, ident, progress):
+    def _refresh(self, ident, progress, cancel):
         self.path.parent.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=self.path.parent) as folder:
             config = Path(folder) / "config"
@@ -110,7 +143,7 @@ class Credentials:
                 f"sso_region = {ident.region}\nsso_account_id = {ident.account}\n"
                 f"sso_role_name = {ident.role}\nregion = {ident.region}\n", encoding="utf-8")
             env = aws_env(ident, temp, config)
-            invoke(["sso", "login", "--profile", ident.source], env, 300)
+            login_sso(ident.source, env, cancel)
             progress("刷新中")
             creds = json.loads(invoke(["configure", "export-credentials", "--profile",
                                        ident.source, "--format", "process"], env))

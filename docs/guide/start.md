@@ -11,7 +11,7 @@
 | Session Manager Plugin | 创建本地端口监听 |
 | 本机连接配置 | 指定两个环境的 AWS 角色和可选转发目标 |
 
-已打包的应用自带 Python 运行环境和前端资源。把整个 `AWS-Unite` 目录放到本机，确认 `config\connections.local.json` 已存在。如果只有示例文件，请先[导入脚本或填写配置](./configuration.md)。
+已打包的应用自带 Python 运行环境和前端资源。将 `AWS-Unite-share.zip` 解压到当前用户可写的目录，确认 `config\connections.local.json` 已存在。如果只有示例文件，请先[导入脚本或填写配置](./configuration.md)。启动后，可在 EXE 同级的 `logs\activity.log` 中查看活动记录。
 
 ## 第一次连接
 

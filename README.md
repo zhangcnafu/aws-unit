@@ -6,7 +6,7 @@
 
 1. 安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。确保后两个程序已加入 PATH。
 2. 保留完整的 `dist\AWS-Unite` 目录。确认同级 `config\connections.local.json` 已配置后，双击 `AWS-Unite.exe`。启动时只加载本机配置，不会自动登录、刷新凭证或连接数据库。
-3. 在 UAT 或 PRD 卡片上点 **检测状态**。凭证无效时，点 **登录 / 刷新凭证**，在浏览器中完成 SSO 授权。
+3. 在 UAT 或 PRD 卡片上点 **检测状态**。凭证无效时，点 **登录 / 刷新凭证**，在浏览器中完成 SSO 授权。若提前关闭了授权页，点 **取消登录**，再点 **重新登录**。已显示 **登录失败** 时可直接重试。
 4. 选择 **人工连接** 或 **Agent 连接**，核对表格上方的环境和方案。可连接单行、勾选多行或一键启动当前组。
 5. 等到隧道显示 **已启动**，点击地址复制到客户端。**已连接** 表示本地已有 TCP 客户端，数据库登录结果请在客户端查看。
 6. 关闭窗口后应用留在托盘，隧道继续运行。右键托盘图标选择 **退出** 会停止本应用管理的隧道。
@@ -28,7 +28,13 @@
 - UAT 和 PRD 分别对应 `aws-sso-login.sh` 和 `aws-sso-login-prd.sh`。Python 调用 AWS CLI 完成登录、导出临时凭证和 STS 身份校验。刷新只替换目标 profile，在写入前备份已有内容，保留其他配置段。
 - 默认凭证文件为 `~/.aws/credentials`，可通过 `AWS_SHARED_CREDENTIALS_FILE` 指定。备份为同目录的 `credentials.aws-unite.bak`，同样需要保密。登录使用临时配置，保留 `~/.aws/config`。
 - 源码使用 `aws-unit-backend/config/connections.local.json`，打包版使用 EXE 旁的 `config/connections.local.json`。Git 只收录脱敏示例。新机器请按[配置指南](docs/guide/configuration.md)导入脚本或填写模板。
-- 本机打包会复制已有的本地配置。对外分发前请从分发副本移除 `connections.local.json`，并保留 `_internal` 和配置模板。
+- 本机配置和日志由 Git 忽略。给其他人使用时，请发送构建生成的 `dist\AWS-Unite-share.zip`，里面只包含程序和配置模板。
+
+## 查看本地日志
+
+双击 EXE 后，程序会在 EXE 所在目录创建 `logs\activity.log`。例如，在本机运行打包版时，查看 `dist\AWS-Unite\logs\activity.log`。从源码启动时，查看 `aws-unit-backend\logs\activity.log`。
+
+文件按时间记录应用启动、凭证操作、隧道状态变化和错误。单个文件约 500 KB，最多保留 3 份轮转备份。请将程序解压到当前用户有写入权限的目录。
 
 ## 工程结构
 
@@ -84,21 +90,20 @@ pwsh -NoProfile -File packaging/build.ps1
 打包产物位于以下目录。
 
 ```text
-dist/AWS-Unite/
-├─ AWS-Unite.exe             双击启动，使用图形窗口模式
-├─ _internal/               运行所需的依赖与前端资源
-└─ config/
-   ├─ connections.example.json
-   └─ connections.local.json  源码目录存在本机配置时复制
+dist/
+├─ AWS-Unite-share.zip       可直接分发的压缩包
+└─ AWS-Unite/
+   ├─ AWS-Unite.exe          双击启动，使用图形窗口模式
+   ├─ _internal/             运行所需的依赖与前端资源
+   └─ config/
+      └─ connections.example.json
 ```
 
-**分发时，只需要提供整个 `dist\AWS-Unite` 文件夹。** 可以将这个文件夹压缩成 ZIP 发给对方，对方解压后双击其中的 `AWS-Unite.exe` 即可启动，无需提供项目源码、`.venv` 或 `node_modules`。
+**分发时发送 `dist\AWS-Unite-share.zip` 即可。** 脚本会将完整的 `AWS-Unite` 程序文件夹和配置模板打包，排除本机配置、日志和快捷方式。收件人解压后，先按[配置指南](docs/guide/configuration.md)准备 `config\connections.local.json`，再双击 `AWS-Unite.exe`。
 
 请完整保留文件夹中的 `_internal`、`config` 等内容。单独发送 `AWS-Unite.exe` 无法运行。对方电脑仍需安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin，并使用自己的 AWS 账号完成 SSO 授权。
 
-打包后的应用使用文件夹内的 `config/connections.local.json`。向他人分发时，请先从分发副本移除本机配置，再由使用者按目标环境填写或导入。
-
-源码修改后需要重新打包，已有 EXE 才会包含这些变更。打包脚本会重新生成输出目录，如果输出目录中的本机配置与源码目录不同，会停止并提示先备份核对。
+每次完整打包都会重建 `dist\AWS-Unite`，清除该目录中的旧日志和本机配置。请将 ZIP 解压到单独的日常使用目录，在那里配置和运行程序。只生成 ZIP 时，可运行 `pwsh -NoProfile -File packaging/build.ps1 -ShareOnly`。
 
 ## 文档预览与构建
 

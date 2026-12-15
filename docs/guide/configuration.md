@@ -52,4 +52,4 @@ $agent = Join-Path $HOME '.config\dbhub'
 
 `target` 是 SSM 托管节点 ID，`host` 和 `remote` 指定远程数据库主机与端口。`local` 是本地端口，范围为 1024 到 65535。同一时间每个本地端口只能对应一条转发。
 
-本机配置包含内部地址和账号信息，已被 Git 忽略。不要在此文件填写 AWS 密钥、数据库密码或 DBHub 的 `.env` 内容。打包会复制本机配置，分发前请核对[交付说明](../development/building.md)。
+本机配置包含内部地址和账号信息，已被 Git 忽略。不要在此文件填写 AWS 密钥、数据库密码或 DBHub 的 `.env` 内容。分发包只提供配置模板，解压后请在实际使用目录中准备本机配置。详见[交付说明](../development/building.md)。

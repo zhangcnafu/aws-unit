@@ -6,6 +6,8 @@ dist/
 build/
 *.spec
 *.log
+logs/
+# Local connection profiles, including connections.local.json
 *.local.json
 docs/.vitepress/cache/
 .env
