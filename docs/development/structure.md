@@ -12,6 +12,7 @@ aws-unite/
 │  │  ├─ main.ts                 创建 Vue 应用、加载样式
 │  │  ├─ App.vue                 主界面、交互、筛选和轮询
 │  │  ├─ ConnectionDetails.vue   连接详情抽屉内容与字段标签
+│  │  ├─ DBHubPage.vue          DpackWebNew 的 DBHub MCP 服务与数据源页面
 │  │  ├─ routeDisplay.ts         项目、连接类型与状态显示规则
 │  │  ├─ api.ts                  请求封装和 TypeScript 类型
 │  │  └─ style.css               布局、按钮、表格和状态配色
@@ -25,6 +26,7 @@ aws-unite/
 │  │  ├─ catalog.py              配置模型、校验与脚本导入
 │  │  └─ services/
 │  │     ├─ credentials.py       SSO、STS 和凭证写入
+│  │     ├─ dbhub.py             DBHub 配置摘要、启停与 HTTP 健康检查
 │  │     ├─ diagnostics.py       登录错误摘要与敏感字段过滤
 │  │     ├─ manager.py           任务、批量操作和状态管理
 │  │     ├─ processes.py         隧道进程、端口与 TCP 检查
@@ -32,7 +34,7 @@ aws-unite/
 │  ├─ config/
 │  │  ├─ connections.example.json  脱敏示例
 │  │  └─ connections.local.json    本机文件，Git 忽略
-│  ├─ tests/test_unite.py        离线测试
+│  ├─ tests/                     应用与 DBHub 本机测试
 │  ├─ pyproject.toml             Python 依赖声明与测试设置
 │  └─ requirements-lock.txt      锁定的依赖版本
 ├─ docs/

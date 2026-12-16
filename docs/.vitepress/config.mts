@@ -15,6 +15,7 @@ export default defineConfig({
         { text: '快速开始', link: '/guide/start' },
         { text: '登录与刷新凭证', link: '/guide/credentials' },
         { text: '数据库端口对照表', link: '/guide/connections' },
+        { text: 'DBHub MCP', link: '/guide/dbhub' },
         { text: '配置与脚本导入', link: '/guide/configuration' },
         { text: '常见问题', link: '/guide/troubleshooting' }
       ] },

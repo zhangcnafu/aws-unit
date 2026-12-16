@@ -17,10 +17,10 @@ def occupied(port):
             return True
 
 
-class Tunnel:
-    def __init__(self, route, identity, path):
-        self.error = ""
-        self.port = route.local
+class ManagedProcess:
+    """Own a hidden child and its Windows job, including any descendants."""
+
+    def __init__(self, args, **kwargs):
         self.job = None
         if os.name == "nt":
             import win32job
@@ -29,12 +29,8 @@ class Tunnel:
             info = win32job.QueryInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation)
             info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             win32job.SetInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation, info)
-        args = ["aws", "ssm", "start-session", "--profile", identity.profile,
-                "--region", identity.region, "--target", route.target,
-                "--document-name", "AWS-StartPortForwardingSessionToRemoteHost",
-                "--parameters", f"host={route.host},portNumber={route.remote},localPortNumber={route.local}"]
-        self.proc = subprocess.Popen(args, env=aws_env(identity, path), stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                                     creationflags=NO_WINDOW, **kwargs)
         if self.job:
             try:
                 import win32api
@@ -46,7 +42,31 @@ class Tunnel:
             except Exception:
                 self.proc.kill()
                 self.job.Close()
-                raise Failure("无法托管隧道进程") from None
+                self.proc.wait()
+                raise Failure("无法托管本机子进程") from None
+
+    def stop(self):
+        if self.job:
+            self.job.Close()
+            self.job = None
+        elif self.proc.poll() is None:
+            self.proc.terminate()
+        try:
+            self.proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+
+class Tunnel(ManagedProcess):
+    def __init__(self, route, identity, path):
+        self.error = ""
+        self.port = route.local
+        args = ["aws", "ssm", "start-session", "--profile", identity.profile,
+                "--region", identity.region, "--target", route.target,
+                "--document-name", "AWS-StartPortForwardingSessionToRemoteHost",
+                "--parameters", f"host={route.host},portNumber={route.remote},localPortNumber={route.local}"]
+        super().__init__(args, env=aws_env(identity, path), stdout=subprocess.PIPE)
         threading.Thread(target=self._consume, daemon=True).start()
 
     def _consume(self):
@@ -67,14 +87,3 @@ class Tunnel:
         if not any(s.status == psutil.CONN_LISTEN for s in found):
             return "启动中", None
         return "已启动", sum(s.status == psutil.CONN_ESTABLISHED for s in found)
-
-    def stop(self):
-        if self.job:
-            self.job.Close()
-            self.job = None
-        elif self.proc.poll() is None:
-            self.proc.terminate()
-        try:
-            self.proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()

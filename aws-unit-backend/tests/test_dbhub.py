@@ -1,0 +1,139 @@
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+import psutil
+import pytest
+
+from app.catalog import Catalog
+from app.main import create_app
+from app.services import dbhub, manager
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    template = Path(__file__).parents[1] / "config/connections.example.json"
+    owner = manager.Manager(Catalog.model_validate_json(template.read_text("utf-8")))
+    owner.dbhub.folder = tmp_path
+    (tmp_path / ".env").write_text("PASSWORD=hidden-env-value")
+    (tmp_path / "DBHub.toml").write_text("""
+[[sources]]
+id = "local"
+dsn = "postgres://user:private-dsn@localhost/db"
+[[sources]]
+id = "sd"
+host = "127.0.0.1"
+port = 25435
+password = "private-password"
+[[tools]]
+name = "query"
+""")
+    monkeypatch.setattr(dbhub, "launcher", lambda: ["dbhub"])
+    monkeypatch.setattr(dbhub, "occupied", lambda _: False)
+    yield owner
+    owner.shutdown()
+
+
+def test_api_scope_and_redaction(service, monkeypatch):
+    start = Mock()
+    monkeypatch.setattr(dbhub, "ManagedProcess", start)
+    url = "/api/dbhub/dpackwebnew"
+    with TestClient(create_app(service, "test"), base_url="http://127.0.0.1:8765") as client:
+        assert client.get(url).status_code == 403
+        assert client.post(url + "/start").status_code == 403
+        client.headers.update({"x-unite": "test"})
+        assert client.post("/api/dbhub/mis-uac/start").status_code == 404
+        assert client.post(url + "/other").status_code == 404
+        response = client.get(url)
+        assert "private-" not in response.text and "hidden-env" not in response.text
+        data = response.json()
+        assert data["env"] and data["tools"] == 1 and data["status"] == "未启动"
+        assert data["url"] == "http://127.0.0.1:8090/mcp"
+        assert data["sources"] == [{"id":"local", "dsn":True, "port":None},
+                                   {"id":"sd", "dsn":False, "port":25435}]
+        config = service.dbhub.folder / "DBHub.toml"
+        config.write_text("password=private-password")
+        result = client.post(url + "/start")
+        assert result.json()["status"] == "启动失败"
+        assert "private-" not in result.text + client.get("/api/state").text
+        config.unlink()
+        assert "未找到" in client.post(url + "/start").json()["configError"]
+        start.assert_not_called()
+
+
+def test_external_port_never_managed(service, monkeypatch):
+    start = Mock()
+    monkeypatch.setattr(dbhub, "ManagedProcess", start)
+    monkeypatch.setattr(dbhub, "occupied", lambda _: True)
+    for healthy, expected in [(False, "端口冲突"), (True, "外部服务")]:
+        monkeypatch.setattr(dbhub, "healthy", lambda: healthy)
+        for action in (None, "start", "stop"):
+            result = service.dbhub.snapshot(action)
+            assert result["status"] == expected and not result["managed"]
+    start.assert_not_called()
+
+
+def test_lifecycle(service, monkeypatch):
+    hub = service.dbhub
+    start = Mock()
+    child = start.return_value
+    child.proc.pid = 123
+    child.proc.poll.return_value = None
+    monkeypatch.setattr(dbhub, "ManagedProcess", start)
+    monkeypatch.setattr(dbhub, "healthy", lambda: True)
+    assert hub.snapshot("start")["status"] == "启动中"
+    assert hub.snapshot("start")["pid"] == 123
+    start.assert_called_once_with(["dbhub", "--transport", "http", "--host", "127.0.0.1",
+                                   "--port", "8090", "--config", r".\DBHub.toml"],
+                                  cwd=hub.folder, stdout=subprocess.DEVNULL)
+    hub.inspect()
+    assert hub.snapshot()["status"] == "已启动"
+    (hub.folder / ".env").unlink()
+    assert hub.snapshot()["changed"]
+    monkeypatch.setattr(dbhub, "healthy", lambda: False)
+    hub.inspect()
+    assert hub.snapshot()["status"] == "无响应"
+    assert hub.snapshot("stop")["status"] == "已停止"
+    child.stop.assert_called_once()
+    hub.snapshot("start")
+    hub.deadline = 0
+    hub.inspect()
+    assert hub.status == "启动失败" and not hub.child
+    hub.snapshot("start")
+    child.proc.poll.return_value = 7
+    hub.inspect()
+    assert "退出码 7" in hub.error and not hub.child
+    assert "private-" not in str(service.state())
+
+
+def test_local_health_and_shutdown(service, monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(dbhub, "PORT", sock.getsockname()[1])
+    server = """
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import sys
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == '/healthz' else 404)
+        self.end_headers()
+        self.wfile.write(b'OK')
+HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port')+1])), Handler).serve_forever()
+"""
+    monkeypatch.setattr(dbhub, "launcher", lambda: [sys.executable, "-c", server])
+    hub = service.dbhub
+    pid = hub.snapshot("start")["pid"]
+    assert pid
+    for _ in range(60):
+        hub.inspect()
+        if hub.status != "启动中":
+            break
+        time.sleep(0.05)
+    assert hub.status == "已启动", hub.error
+    service.shutdown()
+    assert not psutil.pid_exists(pid)
+    assert not hub.child

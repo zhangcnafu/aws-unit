@@ -17,7 +17,7 @@ import ConnectionExample from '../.vitepress/components/ConnectionExample.vue'
 | MIS / UAC · 人工 | 数据库客户端 | MIS 35435、UAC 35436 | MIS 35433、UAC 35434 |
 | MIS / UAC · Agent | DBHub MCP | MIS 45435、UAC 45436 | MIS 45433、UAC 45434 |
 
-所有项目共享所选环境的 AWS 身份，各自使用独立的本地端口。DBHub 按自身配置连接，AWS Unite 不启动 DBHub 或提供 Agent 命令行。
+所有项目共享所选环境的 AWS 身份，各自使用独立的本地端口。Agent 连接只操作隧道。**DpackWebNew → DBHub MCP** 与两个连接页面同级，上方展示 HTTP 状态、服务操作和本机配置，下方按端口关联数据源与 Agent 隧道。点击 **查看转发** 会定位到对应环境和方案。MIS / UAC 的 DBHub MCP 入口暂时禁用。
 
 ## 交互示例
 

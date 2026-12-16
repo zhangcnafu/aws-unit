@@ -2,15 +2,17 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElDrawer, ElMessage } from 'element-plus'
 import { Activity, ArrowRight, Bot, Cable, ChevronDown, CircleHelp, ClipboardList, Copy, Database, FileText,
-  Folder, KeyRound, LayoutGrid, Link2, Monitor, MonitorUp, Network, RefreshCw, Settings2, Unplug, Zap } from 'lucide-vue-next'
+  Folder, KeyRound, LayoutGrid, Link2, Monitor, MonitorUp, Network, RefreshCw, Server, Settings2, Unplug, Zap } from 'lucide-vue-next'
 import { request, type Env, type Mode, type Project, type Route, type State } from './api'
 import ConnectionDetails from './ConnectionDetails.vue'
+import DBHubPage from './DBHubPage.vue'
 import { active, clientStatus, modes, projects, tone } from './routeDisplay'
 
 const state = ref<State>()
 const expanded = ref<Record<Project,boolean>>({ dpackwebnew:true, 'mis-uac':true })
 type View = Pick<Route, 'project' | 'mode'>
 const view = ref<View>({project:'dpackwebnew', mode:'human'})
+const showHub = ref(false)
 const matches = (r:View, project:Project, mode:Mode)=>r.project===project && r.mode===mode
 const routeLabel = (r:View)=>projects[r.project]+' · '+modes[r.mode]
 const env = ref<Env>('UAT')
@@ -44,6 +46,7 @@ function remaining(value:string){
   return '剩余 '+ Math.floor(min/60)+' 小时 '+ min%60 +' 分钟'
 }
 function focusRow(row:Route){
+  showHub.value=false
   view.value={project:row.project, mode:row.mode}
   expanded.value[row.project]=true
   env.value=row.env
@@ -90,10 +93,15 @@ async function copy(r:Route){
           <Folder/>{{name}}<ChevronDown class="caret"/>
         </button>
         <div v-show="expanded[project]" :id="project+'-nav'" class="projectModes" role="group" :aria-label="name">
-          <button v-for="(title,mode) in modes" :key="mode" :class="{chosen:matches(view,project,mode)}"
-            :aria-current="matches(view,project,mode)?'page':undefined" @click="view={project,mode}">
+          <button v-for="(title,mode) in modes" :key="mode" :class="{chosen:!showHub && matches(view,project,mode)}"
+            :aria-current="!showHub && matches(view,project,mode)?'page':undefined" @click="showHub=false; view={project,mode}">
             <Monitor v-if="mode==='human'"/><Bot v-else/>{{title}}<b>{{liveCount(project,mode)}}</b>
           </button>
+          <button v-if="project==='dpackwebnew'" class="hubNav" :class="{chosen:showHub}" :aria-current="showHub?'page':undefined"
+            @click="showHub=true"><Server/>DBHub MCP
+            <b v-if="state && !offline && ['启动中','已启动','无响应'].includes(state.dbhub)">{{state.dbhub}}</b>
+          </button>
+          <button v-else disabled title="MIS / UAC 的 DBHub MCP 尚未配置"><Server/>DBHub MCP<b>待配置</b></button>
         </div>
       </template>
     </nav>
@@ -110,7 +118,10 @@ async function copy(r:Route){
       <div class="ready"><i :class="offline?'bad':state?'ok':'idle'"></i>{{ offline?'服务离线':state?'本机服务在线':'正在启动' }}<small>v0.1</small></div>
     </div>
   </aside>
-  <main>
+  <main v-if="showHub">
+    <DBHubPage :offline="offline" :routes="state?.routes ?? []" @change="refresh()" @focus-row="focusRow"/>
+  </main>
+  <main v-else>
     <header><h1>{{routeLabel(view)}}</h1>
       <span class="muted">{{view.mode==='human'?'数据库客户端':'DBHub'}} · 本地端口转发</span>
       <button class="sync" @click="refresh()"><RefreshCw/>{{offline?'重新连接':'刷新状态'}}</button>
@@ -203,8 +214,9 @@ async function copy(r:Route){
       <h2>1. 检测凭证</h2><p>选择相应环境的「检测状态」。如需刷新，点击「登录 / 刷新凭证」，在浏览器中授权并等待身份校验。若提前关闭授权页，点击「取消登录」，再点「重新登录」。</p>
       <h2>2. 选择连接</h2><p>展开 DpackWebNew 或 MIS / UAC，选择人工连接或 Agent 连接。两种连接使用独立端口。切换项目、模块、环境或方案会保留已有隧道。同一端口上切换端点前，请先断开原连接。</p>
       <h2>3. 使用本地地址</h2><p>点击地址即可复制。已启动表示本地监听就绪，已连接表示出现 TCP 连接。数据库认证由客户端完成。</p>
-      <h2>4. 退出</h2><p>桌面窗口关闭后会收起至托盘。选择托盘菜单中的「退出」可结束所有托管的隧道。</p>
-      <h2>5. 快捷方式</h2><p>在「管理」中选择「创建桌面快捷方式」或「加入开始菜单」。快捷方式仅对当前用户生效。移动程序目录后，请从新位置启动，再点击对应按钮更新。</p>
+      <h2>4. DBHub MCP</h2><p>按需连接 Agent 隧道，再到「DpackWebNew → DBHub MCP」核对本机配置，启动服务并复制 MCP 地址。HTTP 服务就绪后仍需在客户端验证数据库连接。</p>
+      <h2>5. 退出</h2><p>桌面窗口关闭后会收起至托盘。托盘「退出」会停止本应用启动的 DBHub 和所有托管隧道。</p>
+      <h2>6. 快捷方式</h2><p>在「管理」中选择「创建桌面快捷方式」或「加入开始菜单」。快捷方式仅对当前用户生效。移动程序目录后，请从新位置启动，再点击对应按钮更新。</p>
     </template>
   </ElDrawer>
 </template>

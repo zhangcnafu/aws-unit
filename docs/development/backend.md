@@ -20,7 +20,9 @@
 
 | 方法与路径 | 后端入口 | 处理内容 |
 | --- | --- | --- |
-| `GET /api/state` | `state()` | 返回 `auth`、`routes`、`logs`、`deps`，检查已知到期时间 |
+| `GET /api/state` | `state()` | 返回 `auth`、`routes`、`logs`、`deps`、托管服务状态 `dbhub`，检查已知到期时间 |
+| `GET /api/dbhub/dpackwebnew` | `DBHub.snapshot()` | 返回服务、依赖和数据源摘要 |
+| `POST /api/dbhub/dpackwebnew/{action}` | `DBHub.snapshot(action)` | 只接受 `start` 和 `stop`，不接收命令、目录或端口参数 |
 | `POST /api/shortcuts/{location}` | `create_shortcut()` | 用 `desktop` 或 `start-menu` 创建或更新当前用户的快捷方式，返回状态快照和 `notice` |
 | `POST /api/auth/{env}/check` | `authenticate()` | 核对实际使用的 profile |
 | `POST /api/auth/{env}/login` | `authenticate(login=True)` | 提交 SSO 登录和凭证刷新任务 |
@@ -40,6 +42,14 @@
 | 422 | 请求体缺少 `ids`、数组为空或超出长度限制 |
 
 异步任务失败时，页面从对应环境或连接的 `status` 和 `error` 获取结果。例如一组中某个端口已占用时，该行显示 **端口冲突**，其他可用行仍能启动。
+
+## DBHub MCP 服务
+
+`services/dbhub.py` 从当前用户的 `~/.config/dbhub/DBHub.toml` 提取数据源 ID、本地端口、是否使用 DSN 和工具数量。只检查 `.env` 是否存在及修改时间。DBHub 自己在工作目录中加载变量。接口和日志不返回原始 TOML、DSN、密码或进程输出。
+
+后端仅开放 `dpackwebnew`。启动前检查 8090 端口，在服务锁内防止重复创建。npm 安装的 DBHub 用 Node.js 直接运行入口脚本，参数固定为 `--transport http --host 127.0.0.1 --port 8090 --config .\DBHub.toml`。隧道和 DBHub 共用 `ManagedProcess` 的隐藏窗口与 Windows Job 回收逻辑。
+
+后台巡检进程及 `GET /healthz`。进程存活且返回 200 和 `OK` 才显示已启动。未托管的端口只检测、不接管。离开页面时后台继续巡检，退出应用时只清理自身启动的进程。
 
 ## 凭证刷新与取消
 

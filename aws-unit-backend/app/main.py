@@ -91,6 +91,21 @@ def create_app(manager, token="", port=8765):
         app.state.first_request.set()
         return manager.state()
 
+    def project_hub(project: str):
+        if project != "dpackwebnew":
+            raise HTTPException(404, "该项目尚未配置 DBHub MCP")
+        return manager.dbhub
+
+    @app.get("/api/dbhub/{project}")
+    def dbhub(project: str):
+        return project_hub(project).snapshot()
+
+    @app.post("/api/dbhub/{project}/{action}")
+    def dbhub_action(project: str, action: str):
+        if action not in ("start", "stop"):
+            raise HTTPException(404, "未知 DBHub 操作")
+        return project_hub(project).snapshot(action)
+
     @app.post("/api/shortcuts/{location}")
     def shortcut(location: str):
         if location not in FOLDERS:

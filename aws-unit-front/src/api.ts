@@ -7,10 +7,17 @@ export type Route = {
 }
 export type State = {
   notice?:string
+  dbhub:string
   auth:Record<Env,{status:string; role:string; expires:string|null; checked:number|null; error:string}>
   routes:Route[]
   deps:Record<string,boolean>
   logs:{time:string; name:string; message:string; level:string}[]
+}
+
+export type DBHubState = {
+  status:string; error:string; managed:boolean; changed:boolean; pid:number|null; started:number|null; url:string
+  directory:string; config:string; env:boolean; configError:string; commandError:string
+  sources:{id:string; port:number|null; dsn:boolean}[]; tools:number
 }
 
 const session = location.hash.slice(1) || sessionStorage.getItem('unite') || 'development'
@@ -18,9 +25,16 @@ if (location.hash) {
   sessionStorage.setItem('unite',session)
   history.replaceState(null,'',location.pathname)
 }
-export async function request(path='state', ids?:string[]):Promise<State> {
+export function request(path='state', ids?:string[]) {
+  return send<State>(path, path==='state' ? 'GET':'POST', ids)
+}
+export function dbhub(action?:'start'|'stop') {
+  const path = 'dbhub/dpackwebnew'
+  return send<DBHubState>(action ? path+'/'+action : path, action ? 'POST':'GET')
+}
+async function send<T>(path:string,method:'GET'|'POST',ids?:string[]):Promise<T> {
   const response = await fetch('/api/' + path, {
-    method: path==='state' ? 'GET':'POST',
+    method,
     headers: {'Content-Type':'application/json','X-Unite':session},
     body:ids ? JSON.stringify({ids}):undefined,
     signal:AbortSignal.timeout(15000)

@@ -7,6 +7,7 @@ import time
 import psutil
 from .credentials import Credentials, Failure, LoginCancelled, verify
 from .diagnostics import exception_summary
+from .dbhub import DBHub
 from .processes import Tunnel, occupied
 
 AUTH_BUSY = ("登录中", "取消中", "刷新中", "检测中")
@@ -31,6 +32,7 @@ class Manager:
         self.logs = deque(maxlen=200)
         self.lock = threading.RLock()
         self.closing = threading.Event()
+        self.dbhub = DBHub(self.log)
         self.deps = {x: bool(shutil.which(x)) for x in ("aws", "session-manager-plugin")}
         self.log("应用就绪", f"已载入 {len(self.rows)} 条转发配置")
 
@@ -46,7 +48,7 @@ class Manager:
                 if (item["status"] == "有效" and item["expires"]
                         and datetime.fromisoformat(item["expires"]).timestamp() <= time.time()):
                     item.update(status="已过期", expires=None, error="请重新登录或检测凭证")
-            return dict(auth={k: v.copy() for k, v in self.auth.items()},
+            return dict(auth={k: v.copy() for k, v in self.auth.items()}, dbhub=self.dbhub.status,
                         routes=[v.copy() for v in self.rows.values()], logs=list(self.logs), deps=self.deps)
 
     def authenticate(self, env, login=False):
@@ -216,10 +218,12 @@ class Manager:
 
     def watch(self):
         while not self.closing.wait(1.5):
+            self.dbhub.inspect()
             self.inspect()
 
     def shutdown(self):
         self.closing.set()
+        self.dbhub.shutdown()
         with self.lock:
             waiting = []
             for env, (cancel, worker) in self.logins.items():
