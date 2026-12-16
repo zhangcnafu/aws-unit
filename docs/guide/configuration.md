@@ -1,6 +1,6 @@
 # 配置与脚本导入
 
-应用从本机 JSON 读取环境和连接定义。旧版配置仍可读取，缺少 `project` 的连接归入 DpackWebNew。旧版 25 条配置只有 MIS / UAC 人工连接，升级程序不会自动改写已有 JSON。需要新端口时，请使用新版分发配置或按下文重新导入，保留原来的自定义项。修改后从托盘退出并重新打开应用。
+应用从本机 JSON 读取环境和连接定义。旧版配置仍可读取，缺少 `project` 的连接归入 DpackWebNew。加载旧配置时会跳过 DpackWebNew 人工 PRD 中复用 15432 的 MD 和 YIMM 旧方案，保留 SD。程序不会自动改写旧文件。需要新端口时，请使用新版分发配置或按下文重新导入，保留原来的自定义项。修改后从托盘退出并重新打开应用。
 
 | 运行方式 | 配置文件 |
 | --- | --- |
@@ -30,13 +30,13 @@ $misUac = Join-Path $awsRoot '新系统UAC与MI相关'
 | MIS / UAC | `aws-sso-login-stg.sh`、`aws-sso-login-prd.sh` | 核对两个环境的身份与 DpackWebNew 一致 |
 | MIS / UAC | STG 的一份 PSQL 脚本和 PRD 的 MIS、UAC 两份 PSQL 脚本 | 提取 SSM 节点、RDS 和远端端口，按系统为人工和 Agent 分配独立端口 |
 
-四个目录一起导入会生成 25 条定义。仅使用 DpackWebNew 时可省略最后一个参数，生成 17 条。脚本需保留单行 `aws ssm start-session` 命令。若两套项目登录配置不一致，或 MIS 与 UAC 的 PRD 主机相同，导入会停止。端口分配见[对照表](./connections.md)。
+四个目录一起导入会生成 23 条定义。仅使用 DpackWebNew 时可省略最后一个参数，生成 15 条。脚本需保留单行 `aws ssm start-session` 命令。若两套项目登录配置不一致，或 MIS 与 UAC 的 PRD 主机相同，导入会停止。端口分配见[对照表](./connections.md)。
 
 导入器只新建文件。请先将旧的 `connections.local.json` 备份为 `connections.previous.local.json`，移出原文件后再导入。原始脚本和 DBHub 的 TOML 均不会被修改。
 
 ## 手动填写
 
-把同目录的 `connections.example.json` 复制为 `connections.local.json`。模板提供完整的 25 条端口定义，账号、角色、SSM 节点和主机等均为占位值。请使用经授权的配置替换。
+把同目录的 `connections.example.json` 复制为 `connections.local.json`。模板提供完整的 23 条端口定义，账号、角色、SSM 节点和主机等均为占位值。请使用经授权的配置替换。
 
 ### 环境 identities
 

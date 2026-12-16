@@ -34,6 +34,15 @@ class Catalog(BaseModel):
 
     @model_validator(mode="after")
     def check(self):
+        for route in self.routes:
+            if (route.project == "dpackwebnew" and route.mode == "human"
+                    and route.env == "UAT" and route.group == "普通端点"):
+                route.group = "只读端点"
+        # Older distributions also mapped MD and YIMM to SD's production port.
+        self.routes = [r for r in self.routes if not (
+            r.project == "dpackwebnew" and r.mode == "human" and r.env == "PRD"
+            and r.local == 15432 and r.group in {"旧端口 · MD", "旧端口 · YIMM"}
+        )]
         if set(self.identities) != {"UAT", "PRD"} or len({x.profile for x in self.identities.values()}) != 2:
             raise ValueError("需要两个独立的环境配置")
         if len({x.id for x in self.routes}) != len(self.routes):
@@ -114,15 +123,15 @@ def import_routes(uat, prd, agent, mis_uac=None):
             group = "默认"
             if env == "UAT":
                 name = f"UAT · {local}"
-                group = "可编辑端点" if "可编辑" in f.name else "普通端点"
+                group = "可编辑端点" if "可编辑" in f.name else "只读端点"
             else:
                 name = re.search(r"-(SD|MD|YIMM)(?:-DB-tunnel)?\.", f.name)[1]
-                if local == 15432 and name != "SD":
-                    group = "旧端口 · " + name
+                if mode == "human" and local == 15432 and name in ("MD", "YIMM"):
+                    continue
             routes.append(Route(id=f"{mode}-{env}-{local}-" + ("edit" if "可编辑" in group else name if env == "PRD" else "default"),
                                 mode=mode, env=env, name=name, group=group, local=local, **dest))
-    if len(routes) != 17:
-        raise ValueError("DpackWebNew 应导入 11 条人工连接和 6 条 Agent 连接")
+    if len(routes) != 15:
+        raise ValueError("DpackWebNew 应导入 9 条人工连接和 6 条 Agent 连接")
     if mis_uac is not None:
         routes.extend(mis_uac_routes(mis_uac, identities))
     return Catalog(identities=identities, routes=routes)

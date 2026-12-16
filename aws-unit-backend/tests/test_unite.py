@@ -189,13 +189,33 @@ def test_stderr_summary():
 
 
 def test_projects_and_port_layout(catalog):
-    assert len(catalog.routes) == 25
+    assert len(catalog.routes) == 23
     assert len({r.local for r in catalog.routes}) == 20
+    human = [r for r in catalog.routes if r.project == "dpackwebnew" and r.mode == "human"]
+    assert sorted((r.name, r.local) for r in human if r.env == "PRD") == [
+        ("MD", 15433), ("SD", 15432), ("YIMM", 15434)]
+    assert {r.group for r in human if r.env == "UAT"} == {"可编辑端点", "只读端点"}
     agent = [r for r in catalog.routes if r.project == "dpackwebnew" and r.mode == "agent" and r.env == "UAT"]
     assert {r.name: r.local for r in agent} == {"SD": 25435, "MD": 25436, "YIMM": 25437}
     assert len({r.host for r in agent}) == 1
     legacy = catalog.routes[0].model_dump(exclude={"project"})
     assert type(catalog.routes[0]).model_validate(legacy).project == "dpackwebnew"
+
+
+def test_legacy_uat_group_keeps_destination(catalog):
+    old = catalog.model_dump()
+    for route in old["routes"]:
+        if route["group"] == "只读端点":
+            route["group"] = "普通端点"
+    assert Catalog.model_validate(old).routes == catalog.routes
+
+
+def test_old_prd_aliases_are_ignored(catalog):
+    old = catalog.model_dump()
+    sd = next(r for r in old["routes"] if r["id"] == "human-PRD-15432-SD")
+    for name in ("MD", "YIMM"):
+        old["routes"].append(dict(sd, id=f"human-PRD-15432-{name}", name=name, group=f"旧端口 · {name}"))
+    assert Catalog.model_validate(old).routes == catalog.routes
 
 
 def test_project_batch_isolation(catalog, monkeypatch, tmp_path):

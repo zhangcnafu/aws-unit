@@ -28,7 +28,10 @@ const clock = ref(Date.now())
 const format = (time:number) => new Date(time).toLocaleTimeString('zh-CN',{hour12:false})
 const scope = computed(()=>state.value?.routes.filter(r=>matches(r,view.value.project,view.value.mode) && r.env===env.value) || [])
 const groups = computed(()=>[...new Set(scope.value.map(r=>r.group))].sort((a,b)=>priority(a)-priority(b)))
-function priority(name:string){return ['默认','普通端点'].includes(name)?0:1}
+function priority(name:string){
+  if(matches(view.value,'dpackwebnew','human') && env.value==='UAT' && name==='可编辑端点')return -1
+  return ['默认','只读端点'].includes(name)?0:1
+}
 const rows = computed(()=>scope.value.filter(r=>r.group===group.value).sort((a,b)=>a.local-b.local))
 const running = computed(()=>state.value?.routes.filter(active) || [])
 const liveCount = (project:Project, mode:Mode)=>running.value.filter(r=>matches(r,project,mode)).length

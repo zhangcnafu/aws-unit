@@ -40,9 +40,8 @@
 
 | 模块 | 环境 | 本地端口 | 用法 |
 | --- | --- | --- | --- |
-| DpackWebNew 人工 | UAT | 15435、15436、15437 | 普通端点和可编辑端点各一组，端口复用 |
-| DpackWebNew 人工 | PRD | 15432、15433、15434 | 默认依次对应 SD、MD、YIMM |
-| DpackWebNew 人工 | PRD | 15432 | 兼容 MD 或 YIMM 旧方案，使用前先释放该端口 |
+| DpackWebNew 人工 | UAT | 15435、15436、15437 | 默认可编辑端点，可切换到只读端点，两组共用本地端口 |
+| DpackWebNew 人工 | PRD | 15432、15433、15434 | 依次对应 SD、MD、YIMM |
 | DpackWebNew Agent | UAT | 25435、25436、25437 | 依次对应 SD、MD、YIMM |
 | DpackWebNew Agent | PRD | 25432、25433、25434 | 依次对应 SD、MD、YIMM |
 | MIS / UAC 人工 | UAT | MIS 35435、UAC 35436 | 共用 STG RDS，各自独立启停 |
@@ -52,7 +51,7 @@
 
 从旧版升级时，请手动将 DBHub 的 MD、YIMM UAT 数据源端口改为 25436、25437，SD 保持 25435。详见[端口对照表](docs/guide/connections.md)。
 
-完整配置共 25 条，包含复用端口的备选方案。切换模块、环境或方案会保留已启动的连接。**运行中的隧道** 可以跨组查看和断开连接。Agent 转发和 DBHub MCP 分别启停。
+完整配置共 23 条。切换模块、环境或方案会保留已启动的连接。**运行中的隧道** 可以跨组查看和断开连接。Agent 转发和 DBHub MCP 分别启停。
 
 ## 凭证与本机配置
 

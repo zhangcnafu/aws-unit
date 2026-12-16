@@ -12,7 +12,7 @@ import ConnectionExample from '../.vitepress/components/ConnectionExample.vue'
 
 | 模块 | 使用者 | UAT | PRD 默认方案 |
 | --- | --- | --- | --- |
-| DpackWebNew · 人工 | 数据库客户端 | 普通端点与可编辑端点均使用 15435、15436、15437 | SD 15432、MD 15433、YIMM 15434 |
+| DpackWebNew · 人工 | 数据库客户端 | 默认可编辑端点，与只读端点共用 15435、15436、15437 | SD 15432、MD 15433、YIMM 15434 |
 | DpackWebNew · Agent | DBHub MCP | SD 25435、MD 25436、YIMM 25437 | SD 25432、MD 25433、YIMM 25434 |
 | MIS / UAC · 人工 | 数据库客户端 | MIS 35435、UAC 35436 | MIS 35433、UAC 35434 |
 | MIS / UAC · Agent | DBHub MCP | MIS 45435、UAC 45436 | MIS 45433、UAC 45434 |
@@ -23,7 +23,7 @@ import ConnectionExample from '../.vitepress/components/ConnectionExample.vue'
 
 选择 **MIS / UAC → 人工连接 → UAT**，点 **一键连接 UAT**，再让某一行的客户端接入。切到 **Agent 连接** 并一键连接，观察总数从 2 增至 4。此时点 **断开本组**，再切回 **人工连接**，原来的两条人工隧道仍在运行。
 
-以下示例仅在页面内模拟状态，使用默认或普通端点，省略登录和启动等待。切换到 PRD 也不会访问 AWS。**客户端接入** 和 **重置示例** 仅用于演示，实际应用会自动检测连接。
+以下示例仅在页面内模拟状态，使用各组的默认方案，省略登录和启动等待。切换到 PRD 也不会访问 AWS。**客户端接入** 和 **重置示例** 仅用于演示，实际应用会自动检测连接。
 
 <ConnectionExample />
 
@@ -76,7 +76,7 @@ import ConnectionExample from '../.vitepress/components/ConnectionExample.vue'
 - **一键连接** 提交当前列表的所有行，即使已经勾选部分行。后端跳过已启动和正在启动的任务。
 - **断开本组** 处理当前组的活动任务。托盘 **断开全部连接** 覆盖所有组。
 
-例如，人工 PRD 默认方案中的 SD 正在使用 `15432`。切到旧端口 MD 方案并点击连接时，应用会报告端口冲突。使用者可先断开 SD，或回到默认方案让 MD 使用 `15433`。详见[全部 25 条定义的端口表](../guide/connections.md)。
+例如，UAT 人工连接的可编辑端点已占用 15435。若要在只读端点使用同一端口，请先断开原连接。详见[端口对照表](../guide/connections.md)。
 
 ## 隧道和客户端为什么分两列
 
