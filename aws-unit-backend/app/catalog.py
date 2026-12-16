@@ -38,8 +38,6 @@ class Catalog(BaseModel):
             raise ValueError("需要两个独立的环境配置")
         if len({x.id for x in self.routes}) != len(self.routes):
             raise ValueError("连接 ID 重复")
-        if any(r.project == "mis-uac" and r.mode != "human" for r in self.routes):
-            raise ValueError("MIS / UAC 仅支持人工连接")
         if len({(r.project, r.mode, r.env, r.group, r.local) for r in self.routes}) != len(self.routes):
             raise ValueError("同一组中的本地端口不能重复")
         if any(x.url.scheme != "https" for x in self.identities.values()):
@@ -91,8 +89,11 @@ def mis_uac_routes(folder, identities):
         raise ValueError("MIS 和 UAC 的 PRD 必须使用不同 RDS")
     for name, uat_port, prd_port in (("MIS", 35435, 35433), ("UAC", 35436, 35434)):
         for env, port, dest in (("UAT", uat_port, stg), ("PRD", prd_port, prd[name])):
+            # Preserve existing human IDs. Agent uses the same destination on a separate port.
             yield Route(id=f"mis-uac-{env}-{name}", project="mis-uac", mode="human",
                         env=env, name=name, group="默认", local=port, **dest)
+            yield Route(id=f"mis-uac-agent-{env}-{name}", project="mis-uac", mode="agent",
+                        env=env, name=name, group="默认", local=port + 10000, **dest)
 
 
 def import_routes(uat, prd, agent, mis_uac=None):

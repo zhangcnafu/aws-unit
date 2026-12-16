@@ -1,13 +1,13 @@
 # AWS Unite
 
-在一个 Windows 桌面窗口里管理 UAT 和 PRD 的 AWS SSO 临时凭证，以及数据库的 SSM 本地端口转发。DpackWebNew 下分人工连接和 Agent 连接，MIS 与 UAC 共用一个入口。每个环境只需登录一次，切换项目会保留已启动的连接。
+在一个 Windows 桌面窗口里管理 UAT 和 PRD 的 AWS SSO 临时凭证，以及数据库的 SSM 本地端口转发。DpackWebNew 和 MIS / UAC 两个项目都提供人工连接和 Agent 连接。每个环境只需登录一次，切换项目会保留已启动的连接。
 
 ## 打开与使用
 
 1. 安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。确保后两个程序已加入 PATH。
 2. 保留完整的版本程序目录，例如 `dist\AWS-Unite-v0.0.1`。确认同级 `config\connections.local.json` 已配置后，双击 `AWS-Unite.exe`。启动时只加载本机配置，不会自动登录、刷新凭证或连接数据库。
 3. 在 UAT 或 PRD 卡片上点 **检测状态**。凭证无效时，点 **登录 / 刷新凭证**，在浏览器中完成 SSO 授权。若提前关闭了授权页，点 **取消登录**，再点 **重新登录**。已显示 **登录失败** 时可直接重试。
-4. 展开 **DpackWebNew** 选择 **人工连接** 或 **Agent 连接**，或直接选择 **MIS / UAC**，核对表格上方的环境和方案。可连接单行、勾选多行或一键启动当前组。
+4. 展开 **DpackWebNew** 或 **MIS / UAC**，选择 **人工连接** 或 **Agent 连接**，核对表格上方的环境和方案。可连接单行、勾选多行或一键启动当前组。
 5. 等到隧道显示 **已启动**，点击地址复制到客户端。**已连接** 表示本地已有 TCP 客户端，数据库登录结果请在客户端查看。
 6. 关闭窗口后应用留在托盘，隧道继续运行。右键托盘图标选择 **退出** 会停止本应用管理的隧道。
 
@@ -20,12 +20,14 @@
 | DpackWebNew 人工 | PRD | 15432 | 兼容 MD 或 YIMM 旧方案，使用前先释放该端口 |
 | DpackWebNew Agent | UAT | 25435、25436、25437 | 依次对应 SD、MD、YIMM |
 | DpackWebNew Agent | PRD | 25432、25433、25434 | 依次对应 SD、MD、YIMM |
-| MIS / UAC | UAT | MIS 35435、UAC 35436 | 共用 STG RDS，各自独立启停 |
-| MIS / UAC | PRD | MIS 35433、UAC 35434 | 分别连接各自的生产 RDS |
+| MIS / UAC 人工 | UAT | MIS 35435、UAC 35436 | 共用 STG RDS，各自独立启停 |
+| MIS / UAC 人工 | PRD | MIS 35433、UAC 35434 | 分别连接各自的生产 RDS |
+| MIS / UAC Agent | UAT | MIS 45435、UAC 45436 | 共用 STG RDS，与人工连接独立启停 |
+| MIS / UAC Agent | PRD | MIS 45433、UAC 45434 | 与对应人工连接使用相同的生产 RDS |
 
 从旧版升级时，请手动将 DBHub 的 MD、YIMM UAT 数据源端口改为 25436、25437，SD 保持 25435。详见[端口对照表](docs/guide/connections.md)。
 
-完整配置共 21 条，包含复用端口的备选方案。切换模块、环境或方案会保留已启动的连接。**运行中的隧道** 可以跨组查看和断开连接。AWS Unite 不启动 DBHub MCP，不读取数据库密码，也不提供单独的 Agent 命令行。
+完整配置共 25 条，包含复用端口的备选方案。切换模块、环境或方案会保留已启动的连接。**运行中的隧道** 可以跨组查看和断开连接。AWS Unite 不启动 DBHub MCP，不读取数据库密码，也不提供单独的 Agent 命令行。
 
 ## 凭证与本机配置
 

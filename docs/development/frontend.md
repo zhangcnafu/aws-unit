@@ -18,17 +18,17 @@
 
 ```text
 state.routes
-  ├─ 按 viewOf(route) 和 env 过滤 → scope → 提取方案 → groups
+  ├─ 按 project、mode 和 env 过滤 → scope → 提取方案 → groups
   │                         └─ 按 group 过滤并按端口排序 → rows
   │                                                      └─ 活动行 → currentLive
   └─ 从全部记录提取活动行 → running
 ```
 
-`viewOf()` 将 `project=mis-uac` 的行归入 MIS / UAC，DpackWebNew 按 `mode` 归入人工或 Agent。表格和导航计数共用该映射。
+`view` 保存当前项目和模块。`matches()` 同时比较 `project` 和 `mode`，表格筛选和四个导航计数共用该判断。
 
 `groups` 优先展示「默认」和「普通端点」。切换范围后，若原方案已不适用，监听器会选取首个可用方案。另一个监听器清空 `selected`，避免把上个环境的 ID 带入下一次操作。
 
-`running` 和 `currentLive` 都将启动中、已启动、检测中计入活动行。左侧计数可以大于当前表格的运行条数。用户从「运行中的隧道」选择某一行时，`focusRow()` 同步设置项目入口、环境和方案，必要时展开 DpackWebNew。
+`running` 和 `currentLive` 都将启动中、已启动、检测中计入活动行。左侧计数可以大于当前表格的运行条数。用户从「运行中的隧道」选择某一行时，`focusRow()` 同步设置项目入口、环境和方案，必要时展开对应项目。
 
 ## 按钮如何调用后端 {#actions}
 

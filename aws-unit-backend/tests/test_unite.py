@@ -19,9 +19,9 @@ def catalog():
 
 
 def test_projects_and_port_layout(catalog):
-    assert len(catalog.routes) == 21
-    assert len({r.local for r in catalog.routes}) == 16
-    agent = [r for r in catalog.routes if r.mode == "agent" and r.env == "UAT"]
+    assert len(catalog.routes) == 25
+    assert len({r.local for r in catalog.routes}) == 20
+    agent = [r for r in catalog.routes if r.project == "dpackwebnew" and r.mode == "agent" and r.env == "UAT"]
     assert {r.name: r.local for r in agent} == {"SD": 25435, "MD": 25436, "YIMM": 25437}
     assert len({r.host for r in agent}) == 1
     legacy = catalog.routes[0].model_dump(exclude={"project"})
@@ -45,6 +45,24 @@ def test_project_batch_isolation(catalog, monkeypatch, tmp_path):
     service.shutdown()
 
 
+def test_mis_agent_batch_isolation(catalog, monkeypatch, tmp_path):
+    service = manager.Manager(catalog, credentials.Credentials(tmp_path / "unused"))
+    monkeypatch.setattr(manager, "occupied", lambda _: False)
+    monkeypatch.setattr(service, "_start", lambda *_: None)
+    human = ["mis-uac-UAT-MIS", "mis-uac-UAT-UAC"]
+    agent = ["mis-uac-agent-UAT-MIS", "mis-uac-agent-UAT-UAC"]
+    for other in (human[0], "mis-uac-agent-PRD-UAC", "agent-UAT-25435-SD"):
+        with pytest.raises(credentials.Failure, match="同一项目"):
+            service.connect([agent[0], other])
+    assert not service.pending
+    service.connect(human)
+    service.connect(agent)
+    assert set(service.pending) == set(human + agent)
+    service.disconnect(agent)
+    assert set(service.pending) == set(human)
+    service.shutdown()
+
+
 def test_mis_uac_script_mapping(catalog, tmp_path):
     for env, suffix in (("UAT", "stg"), ("PRD", "prd")):
         ident = catalog.identities[env]
@@ -64,10 +82,14 @@ def test_mis_uac_script_mapping(catalog, tmp_path):
     script("1.PRD-DB-PSQL-25432-MIS.bat", "PRD", "mis.invalid", 25432)
     script("1.PRD-DB-PSQL-35432-UAC.bat", "PRD", "uac.invalid", 35432)
     rows = list(mis_uac_routes(tmp_path, catalog.identities))
-    assert {(r.env, r.name): (r.host, r.local) for r in rows} == {
-        ("UAT", "MIS"): ("shared.invalid", 35435), ("UAT", "UAC"): ("shared.invalid", 35436),
-        ("PRD", "MIS"): ("mis.invalid", 35433), ("PRD", "UAC"): ("uac.invalid", 35434),
+    assert len(rows) == 8
+    assert {(r.mode, r.env, r.name): (r.host, r.local) for r in rows} == {
+        ("human", "UAT", "MIS"): ("shared.invalid", 35435), ("human", "UAT", "UAC"): ("shared.invalid", 35436),
+        ("human", "PRD", "MIS"): ("mis.invalid", 35433), ("human", "PRD", "UAC"): ("uac.invalid", 35434),
+        ("agent", "UAT", "MIS"): ("shared.invalid", 45435), ("agent", "UAT", "UAC"): ("shared.invalid", 45436),
+        ("agent", "PRD", "MIS"): ("mis.invalid", 45433), ("agent", "PRD", "UAC"): ("uac.invalid", 45434),
     }
+    assert {r.id: r.local for r in rows} == {r.id: r.local for r in catalog.routes if r.project == "mis-uac"}
     script("1.PRD-DB-PSQL-35432-UAC.bat", "PRD", "mis.invalid", 35432)
     with pytest.raises(ValueError, match="不同 RDS"):
         list(mis_uac_routes(tmp_path, catalog.identities))

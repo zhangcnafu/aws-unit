@@ -269,6 +269,54 @@
       "remote": 5432,
       "target": "i-00000000000000000",
       "host": "uac-prd.example.invalid"
+    },
+    {
+      "id": "mis-uac-agent-UAT-MIS",
+      "project": "mis-uac",
+      "env": "UAT",
+      "mode": "agent",
+      "group": "默认",
+      "name": "MIS",
+      "local": 45435,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "mis-uac-stg.example.invalid"
+    },
+    {
+      "id": "mis-uac-agent-PRD-MIS",
+      "project": "mis-uac",
+      "env": "PRD",
+      "mode": "agent",
+      "group": "默认",
+      "name": "MIS",
+      "local": 45433,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "mis-prd.example.invalid"
+    },
+    {
+      "id": "mis-uac-agent-UAT-UAC",
+      "project": "mis-uac",
+      "env": "UAT",
+      "mode": "agent",
+      "group": "默认",
+      "name": "UAC",
+      "local": 45436,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "mis-uac-stg.example.invalid"
+    },
+    {
+      "id": "mis-uac-agent-PRD-UAC",
+      "project": "mis-uac",
+      "env": "PRD",
+      "mode": "agent",
+      "group": "默认",
+      "name": "UAC",
+      "local": 45434,
+      "remote": 5432,
+      "target": "i-00000000000000000",
+      "host": "uac-prd.example.invalid"
     }
   ]
 }
