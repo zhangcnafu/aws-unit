@@ -2,11 +2,16 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElDrawer, ElMessage } from 'element-plus'
 import { Activity, ArrowRight, Bot, Cable, ChevronDown, CircleHelp, ClipboardList, Copy, Database,
-  KeyRound, Link2, Monitor, Network, RefreshCw, Settings2, Unplug, Zap } from 'lucide-vue-next'
+  Folder, KeyRound, Link2, Monitor, Network, RefreshCw, Settings2, Unplug, Zap } from 'lucide-vue-next'
 import { request, type Env, type Mode, type Route, type State } from './api'
 
 const state = ref<State>()
-const mode = ref<Mode>('human')
+type View = Mode | 'mis-uac'
+const view = ref<View>('human')
+const dpackOpen = ref(true)
+const titles = { human:'人工连接', agent:'Agent 连接', 'mis-uac':'MIS / UAC' }
+const viewOf = (r:Route):View => r.project==='mis-uac' ? 'mis-uac' : r.mode
+const routeLabel = (r:Route)=>r.project==='mis-uac' ? titles['mis-uac'] : 'DpackWebNew · '+titles[r.mode]
 const env = ref<Env>('UAT')
 const group = ref('')
 const environments:Env[] = ['UAT','PRD']
@@ -18,12 +23,13 @@ const offline = ref(false)
 const updating = ref(false)
 const clock = ref(Date.now())
 const format = (time:number) => new Date(time).toLocaleTimeString('zh-CN',{hour12:false})
-const scope = computed(()=>state.value?.routes.filter(r=>r.mode===mode.value && r.env===env.value) || [])
+const scope = computed(()=>state.value?.routes.filter(r=>viewOf(r)===view.value && r.env===env.value) || [])
 const groups = computed(()=>[...new Set(scope.value.map(r=>r.group))].sort((a,b)=>priority(a)-priority(b)))
 function priority(name:string){return ['默认','普通端点'].includes(name)?0:1}
 const rows = computed(()=>scope.value.filter(r=>r.group===group.value).sort((a,b)=>a.local-b.local))
 const active = (r:Route)=>['已启动','启动中','检测中'].includes(r.status)
 const running = computed(()=>state.value?.routes.filter(active) || [])
+const liveCount = (key:View)=>running.value.filter(r=>viewOf(r)===key).length
 const currentLive = computed(()=>rows.value.filter(active))
 const allChecked = computed(()=>rows.value.length>0 && selected.value.length===rows.value.length)
 const busy = (s:string)=>['登录中','取消中','刷新中','检测中'].includes(s)
@@ -36,17 +42,17 @@ function remaining(value:string){
   if(min<=0)return '已到期，请重新检测'
   return '剩余 '+ Math.floor(min/60)+' 小时 '+ min%60 +' 分钟'
 }
-function changeMode(value:Mode){mode.value=value}
 function focusRow(row:Route){
-  mode.value=row.mode
+  view.value=viewOf(row)
+  if(view.value!=='mis-uac')dpackOpen.value=true
   env.value=row.env
   group.value=row.group
   drawer.value=''
 }
-watch([mode,env,()=>groups.value.join('|')],()=>{
+watch([view,env,()=>groups.value.join('|')],()=>{
   if(!groups.value.includes(group.value))group.value=groups.value[0]||''
 },{immediate:true,flush:'sync'})
-watch([mode,env,group],()=>selected.value=[])
+watch([view,env,group],()=>selected.value=[])
 let seq=0
 let timer:number
 async function refresh(path='state',ids?:string[]){
@@ -76,8 +82,16 @@ async function copy(r:Route){
   <aside>
     <div class="brand"><span class="mark"><Cable :size="24"/></span>AWS Unite</div>
     <div class="label">数据库转发</div>
-    <button :class="{chosen:mode==='human'}" @click="changeMode('human')"><Monitor/>人工连接<b>{{ running.filter(r=>r.mode==='human').length }}</b></button>
-    <button :class="{chosen:mode==='agent'}" @click="changeMode('agent')"><Bot/>Agent 连接<b>{{ running.filter(r=>r.mode==='agent').length }}</b></button>
+    <nav aria-label="项目连接">
+      <button class="project" :aria-expanded="dpackOpen" aria-controls="dpack-nav" @click="dpackOpen=!dpackOpen">
+        <Folder/>DpackWebNew<ChevronDown class="caret"/>
+      </button>
+      <div v-show="dpackOpen" id="dpack-nav">
+        <button :class="{chosen:view==='human'}" @click="view='human'"><Monitor/>人工连接<b>{{liveCount('human')}}</b></button>
+        <button :class="{chosen:view==='agent'}" @click="view='agent'"><Bot/>Agent 连接<b>{{liveCount('agent')}}</b></button>
+      </div>
+      <button class="project" :class="{chosen:view==='mis-uac'}" @click="view='mis-uac'"><Folder/>MIS / UAC<b>{{liveCount('mis-uac')}}</b></button>
+    </nav>
     <div class="label">管理</div>
     <button @click="drawer='运行中的隧道'"><Network/>运行中的隧道<b>{{ running.length }}</b></button>
     <button @click="drawer='活动日志'"><ClipboardList/>活动日志</button>
@@ -88,8 +102,8 @@ async function copy(r:Route){
     </div>
   </aside>
   <main>
-    <header><h1>{{ mode==='human'?'人工连接':'Agent 连接' }}</h1>
-      <span class="muted">{{mode==='human'?'数据库客户端专用':'DBHub 专用'}} · 本地端口转发</span>
+    <header><h1>{{titles[view]}}</h1>
+      <span class="muted">{{view==='mis-uac'?'MIS 与 UAC 共用各环境凭证':view==='human'?'DpackWebNew · 数据库客户端':'DpackWebNew · DBHub'}}</span>
       <button class="sync" @click="refresh()"><RefreshCw/>{{offline?'重新连接':'刷新状态'}}</button>
     </header>
     <div v-if="offline" class="alert">无法连接本机服务，当前状态可能已过时。请检查后端是否已启动。</div>
@@ -129,8 +143,9 @@ async function copy(r:Route){
           </div>
         </div>
         <table>
-          <thead><tr><th><input type="checkbox" aria-label="全选" :checked="allChecked" @change="selected=allChecked?[]:rows.map(r=>r.id)"/></th><th>转发目标</th><th>本地地址</th><th>隧道状态</th><th>客户端</th><th>操作</th></tr></thead>
+          <thead><tr><th><input type="checkbox" aria-label="全选" :disabled="!rows.length" :checked="allChecked" @change="selected=allChecked?[]:rows.map(r=>r.id)"/></th><th>转发目标</th><th>本地地址</th><th>隧道状态</th><th>客户端</th><th>操作</th></tr></thead>
           <tbody>
+            <tr v-if="!rows.length"><td colspan="6" class="empty">当前项目未配置 {{env}} 连接，请更新 connections.local.json 后重启。</td></tr>
             <tr v-for="row in rows" :key="row.id">
               <td><input v-model="selected" type="checkbox" :value="row.id" :aria-label="row.name"/></td>
               <td><button class="name" @click="detailId=row.id; drawer='连接详情'"><Database/>{{row.name}}</button></td>
@@ -144,7 +159,7 @@ async function copy(r:Route){
             </tr>
           </tbody>
         </table>
-        <div class="note"><span>{{currentLive.length}} / {{rows.length}} 条运行中</span>{{mode==='agent'&&env==='UAT'?'三个数据源共用一个本地端口。':'仅操作当前环境和连接方案。'}} 已连接表示本地 TCP 连接，数据库登录结果请在客户端查看。</div>
+        <div class="note"><span>{{currentLive.length}} / {{rows.length}} 条运行中</span>{{view==='mis-uac'?(env==='UAT'?'STG 共用 RDS，两个本地端口可独立启停。':'MIS 和 UAC 分别连接不同的生产 RDS。'):'仅操作当前项目、环境和连接方案。'}} 已连接表示本地 TCP 连接，数据库登录结果请在客户端查看。</div>
       </section>
       <section class="panel logs">
         <div class="logtitle"><Activity/>最近活动<button class="link" @click="drawer='活动日志'">全部日志 <ArrowRight/></button></div>
@@ -157,7 +172,7 @@ async function copy(r:Route){
     <template v-if="drawer==='活动日志'"><div class="log" v-for="(item,i) in state.logs" :key="i"><time>{{item.time}}</time><b>{{item.name}}</b><span :class="{error:item.level==='error'}">{{item.message}}</span></div></template>
     <template v-if="drawer==='连接详情'&&details">
       <h2>{{details.name}}</h2>
-      <p>{{details.env}} · {{details.group}} · {{state.auth[details.env].role}}</p>
+      <p>{{routeLabel(details)}} · {{details.env}} · {{details.group}} · {{state.auth[details.env].role}}</p>
       <p>127.0.0.1:{{details.local}} → {{details.host}}:{{details.remote}}</p>
       <p>{{details.status}} {{details.started?'· '+format(details.started*1000)+' 启动':''}}</p>
       <p class="error">{{details.error}}</p><button @click="copy(details)"><Copy/>复制本地地址</button>
@@ -165,18 +180,18 @@ async function copy(r:Route){
     <template v-if="drawer==='运行中的隧道'">
       <p v-if="!running.length">当前没有运行中的隧道。</p>
       <div class="running" v-for="row in running" :key="row.id">
-        <button class="link" @click="focusRow(row)">{{row.mode==='human'?'人工':'Agent'}} · {{row.env}} · {{row.local}}</button>
+        <button class="link" @click="focusRow(row)">{{row.project==='mis-uac'?row.name:titles[row.mode]}} · {{row.env}} · {{row.local}}</button>
         {{row.status}}<button :disabled="offline" @click="operate('stop',[row])">断开</button>
       </div>
     </template>
     <template v-if="drawer==='连接配置'">
       <h2>运行依赖</h2><p v-for="(exists,name) in state.deps" :key="name">{{name}} · {{exists?'已安装':'未找到，请安装并加入 PATH'}}</p>
       <h2>本机配置</h2><p>编辑程序目录下的 config/connections.local.json 后重启。凭证由 AWS CLI 获取，保存在当前用户的 AWS 凭证文件中。</p>
-      <h2>转发方案</h2><p v-for="r in state.routes" :key="r.id">{{r.mode==='human'?'人工':'Agent'}} · {{r.env}} · {{r.group}} · {{r.name}} → {{r.local}}</p>
+      <h2>转发方案</h2><p v-for="r in state.routes" :key="r.id">{{routeLabel(r)}} · {{r.env}} · {{r.group}} · {{r.name}} → {{r.local}}</p>
     </template>
     <template v-if="drawer==='使用帮助'">
       <h2>1. 检测凭证</h2><p>选择相应环境的「检测状态」。如需刷新，点击「登录 / 刷新凭证」，在浏览器中授权并等待身份校验。若提前关闭授权页，点击「取消登录」，再点「重新登录」。</p>
-      <h2>2. 选择连接</h2><p>人工和 Agent 使用独立端口。切换环境或连接方案不会关闭已有隧道。同一端口上切换端点前，请先断开原连接。</p>
+      <h2>2. 选择连接</h2><p>在 DpackWebNew 下选择人工或 Agent 连接，或打开 MIS / UAC 查看两个系统。切换项目、环境或方案会保留已有隧道。同一端口上切换端点前，请先断开原连接。</p>
       <h2>3. 使用本地地址</h2><p>点击地址即可复制。已启动表示本地监听就绪，已连接表示出现 TCP 连接。数据库认证由客户端完成。</p>
       <h2>4. 退出</h2><p>桌面窗口关闭后会收起至托盘。选择托盘菜单中的「退出」可结束所有托管的隧道。</p>
     </template>

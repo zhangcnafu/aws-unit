@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
-const agent = ref(false)
+const views = ['人工连接', 'Agent 连接', 'MIS / UAC'] as const
+const view = ref<typeof views[number]>('人工连接')
 const production = ref(false)
 const rows = computed(() => {
-  if (!production.value) {
-    return agent.value
-      ? [{ name: 'SD / MD / YIMM', port: 25435 }]
-      : [15435, 15436, 15437].map(port => ({ name: 'UAT · ' + port, port }))
+  if (view.value === 'MIS / UAC') {
+    const first = production.value ? 35433 : 35435
+    return ['MIS', 'UAC'].map((name, index) => ({ name, port: first + index }))
   }
-  const first = agent.value ? 25432 : 15432
+  if (!production.value && view.value === '人工连接') {
+    return [15435, 15436, 15437].map(port => ({ name: 'UAT · ' + port, port }))
+  }
+  const first = view.value === '人工连接' ? 15432 : production.value ? 25432 : 25435
   return ['SD', 'MD', 'YIMM'].map((name, index) => ({ name, port: first + index }))
 })
-const key = (port: number) => agent.value + '/' + production.value + '/' + port
+const key = (port: number) => view.value + '/' + production.value + '/' + port
 const sessions = ref<Record<string, number>>({})
 const clients = (port: number) => sessions.value[key(port)]
 function setGroup(on: boolean) {
@@ -31,8 +34,7 @@ function setGroup(on: boolean) {
     </div>
     <div class="controls">
       <div role="group" aria-label="连接模块">
-        <button :aria-pressed="!agent" @click="agent = false">人工连接</button>
-        <button :aria-pressed="agent" @click="agent = true">Agent 连接</button>
+        <button v-for="item in views" :key="item" :aria-pressed="view===item" @click="view=item">{{item}}</button>
       </div>
       <div role="group" aria-label="环境">
         <button :aria-pressed="!production" @click="production = false">UAT</button>

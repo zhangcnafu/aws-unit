@@ -18,6 +18,14 @@ aside button svg{width:18px;height:18px}
 aside button:hover:not(:disabled),aside button.chosen{background:#24474a;color:white}
 aside .chosen svg{color:#b5ef91}
 aside b{margin-left:auto;font:12px Consolas;color:#acbfbe}
+aside .project{gap:8px;font-weight:600;padding-inline:10px}
+aside .caret{margin-left:auto;width:15px;transition:transform .15s}
+aside [aria-expanded=false] .caret{transform:rotate(-90deg)}
+#dpack-nav{margin:0 0 6px 18px;padding-left:7px;border-left:1px solid #355658}
+#dpack-nav button{height:38px;padding:0 10px;gap:8px;font-size:13px}
+td.empty{text-align:center;color:var(--muted);padding:24px;white-space:normal}
+@media(max-width:1060px){aside .project{font-size:13px;padding-inline:6px;gap:5px}#dpack-nav{margin-left:12px;padding-left:4px}}
+@media(max-width:840px){aside{flex-wrap:wrap}aside nav,#dpack-nav{display:flex;align-items:center}#dpack-nav{margin:0 4px;padding:0}#dpack-nav button{padding:0 6px}aside nav{flex-wrap:wrap}}
 .bottom{margin-top:auto;padding-top:42px}
 .ready{border-top:1px solid #345053;padding:19px 9px 5px;gap:8px;font-size:12px}
 small{margin-left:auto;opacity:.65}

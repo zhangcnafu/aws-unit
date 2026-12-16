@@ -3,7 +3,7 @@ layout: home
 hero:
   name: AWS Unite
   text: 数据库连接指南
-  tagline: 在 Windows 桌面管理 UAT 和 PRD 凭证，为人工客户端与 DBHub 启动本地端口转发。
+  tagline: 管理 DpackWebNew、MIS 和 UAC 的 UAT 与 PRD 凭证和数据库端口转发。
   actions:
     - theme: brand
       text: 快速开始
@@ -22,7 +22,7 @@ features:
     details: 了解浏览器授权、身份校验和目标配置段的更新过程。
     link: /guide/credentials
   - title: 导入已有脚本
-    details: 从登录和转发脚本提取本机配置，保留原有端口和备选方案。
+    details: 从脚本提取登录配置和转发目标，了解各项目的本地端口分配。
     link: /guide/configuration
   - title: 排查连接问题
     details: 区分凭证过期、端口冲突、隧道启动失败和客户端尚未接入。

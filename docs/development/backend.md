@@ -9,10 +9,10 @@
 | 模型 | 关键字段 | 设计含义 |
 | --- | --- | --- |
 | `Identity` | `source`、`profile`、`account`、`role`、`region`、`url` | `source` 用于 SSO 登录，`profile` 指向转发命令使用的凭证段 |
-| `Route` | `id`、`env`、`mode`、`group`、`name`、`local`、`target`、`host`、`remote` | `env` 关联环境身份，`target` 指定 SSM 节点，`host` 和 `remote` 指定远程端点 |
+| `Route` | `id`、`project`、`env`、`mode`、`group`、`name`、`local`、`target`、`host`、`remote` | `env` 关联环境身份，`target` 指定 SSM 节点，`host` 和 `remote` 指定远程端点 |
 | `Catalog` | `identities`、`routes` | 要求 UAT、PRD 使用独立 profile，连接 ID 唯一，登录入口使用 HTTPS |
 
-`catalog.py` 也提供一次性导入功能。原始脚本的 `SSO_PROFILE` 和 `PROFILE` 分别映射到 `source`、`profile`。原始脚本导入器检查 15 条定义，日常加载手工配置时没有固定条数要求。字段填写和导入命令见[配置与脚本导入](../guide/configuration.md)。
+`catalog.py` 也提供一次性导入功能。原始脚本的 `SSO_PROFILE` 和 `PROFILE` 分别映射到 `source`、`profile`。导入器为 DpackWebNew 生成 17 条定义。传入 MIS / UAC 脚本目录时，核对两个环境的身份、校验 PRD 主机不同，再生成 4 条定义。旧配置未填 `project` 时默认归入 `dpackwebnew`，日常加载手工配置时没有固定条数要求。字段填写和导入命令见[配置与脚本导入](../guide/configuration.md)。
 
 ## 本地接口
 
@@ -28,7 +28,7 @@
 | `POST /api/tunnels/stop` | `disconnect()` | 取消待启动任务或关闭已托管进程 |
 | `POST /api/tunnels/check` | `inspect()` | 检查全部活动隧道，记录一次手工检测 |
 
-`{env}` 为 `UAT` 或 `PRD`。隧道接口接收 `{"ids": ["连接 ID"]}`，数组长度为 1 至 100。启动请求只接受同一模块、环境和方案中的 ID。成功响应返回当前快照，后台任务的最终结果在后续快照体现。
+`{env}` 为 `UAT` 或 `PRD`。隧道接口接收 `{"ids": ["连接 ID"]}`，数组长度为 1 至 100。启动请求只接受同一项目、模块、环境和方案中的 ID。成功响应返回当前快照，后台任务的最终结果在后续快照体现。
 
 | HTTP 状态 | 常见触发条件 |
 | --- | --- |

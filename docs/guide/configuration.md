@@ -1,6 +1,6 @@
 # 配置与脚本导入
 
-应用从本机 JSON 读取环境和连接定义。已有配置的机器无需再次导入。修改配置后，从托盘退出并重新打开应用。
+应用从本机 JSON 读取环境和连接定义。旧版 15 条配置仍可读取，缺少 `project` 的连接归入 DpackWebNew。升级程序不会自动添加 MIS / UAC 或拆分 UAT 端口。需要新端口时，请使用新版分发配置或按下文重新导入，保留原来的自定义项。修改后从托盘退出并重新打开应用。
 
 | 运行方式 | 配置文件 |
 | --- | --- |
@@ -16,7 +16,8 @@ $awsRoot = 'D:\示例路径\AWS'
 $uat = Join-Path $awsRoot '新系统uat测试环境相关'
 $prd = Join-Path $awsRoot '新系统正式环境相关\PROD脚本'
 $agent = Join-Path $HOME '.config\dbhub'
-.\.venv\Scripts\python.exe aws-unit-backend/app/catalog.py $uat $prd $agent
+$misUac = Join-Path $awsRoot '新系统UAC与MI相关'
+.\.venv\Scripts\python.exe aws-unit-backend/app/catalog.py $uat $prd $agent $misUac
 ```
 
 导入器读取以下文件的文本，不执行原脚本。
@@ -25,13 +26,17 @@ $agent = Join-Path $HOME '.config\dbhub'
 | --- | --- | --- |
 | UAT | `aws-sso-login.sh`、`*PSQL*.bat` | UAT 登录配置和人工端口 |
 | PRD | `aws-sso-login-prd.sh`、`*PSQL*.bat` | PRD 登录配置和人工端口 |
-| DBHub | `Start-DpackWebNew-*-DB-tunnel.cmd` | Agent 本地端口和目标 |
+| DBHub | `Start-DpackWebNew-*-DB-tunnel.cmd` | PRD 三个端口，UAT 从一条共用脚本生成三条转发 |
+| MIS / UAC | `aws-sso-login-stg.sh`、`aws-sso-login-prd.sh` | 核对两个环境的身份与 DpackWebNew 一致 |
+| MIS / UAC | STG 的一份 PSQL 脚本和 PRD 的 MIS、UAC 两份 PSQL 脚本 | 提取 SSM 节点、RDS 和远端端口，按系统分配本地端口 |
 
-生成器针对现有 DpackWebNew 的命名、命令格式和 15 条转发定义编写。脚本中需要保留单行 `aws ssm start-session` 命令。导入成功会在源码配置目录生成本机文件。已有同名文件时会停止，请先备份并移出原文件。脚本有较大改动时可直接使用模板。
+四个目录一起导入会生成 21 条定义。仅使用 DpackWebNew 时可省略最后一个参数，生成 17 条。脚本需保留单行 `aws ssm start-session` 命令。若两套项目登录配置不一致，或 MIS 与 UAC 的 PRD 主机相同，导入会停止。端口分配见[对照表](./connections.md)。
+
+导入器只新建文件。请先将旧的 `connections.local.json` 备份为 `connections.previous.local.json`，移出原文件后再导入。原始脚本和 DBHub 的 TOML 均不会被修改。
 
 ## 手动填写
 
-把同目录的 `connections.example.json` 复制为 `connections.local.json`。模板里只有四条示例，账号和主机都是占位值。请使用经授权的配置替换。
+把同目录的 `connections.example.json` 复制为 `connections.local.json`。模板提供完整的 21 条端口定义，账号、角色、SSM 节点和主机等均为占位值。请使用经授权的配置替换。
 
 ### 环境 identities
 
@@ -48,7 +53,7 @@ $agent = Join-Path $HOME '.config\dbhub'
 
 ### 连接 routes
 
-每行的 `id` 必须唯一。`env` 填 `UAT` 或 `PRD`，`mode` 填 `human` 或 `agent`。`group` 决定批量操作范围，`name` 是表格显示名称。
+每行的 `id` 必须唯一。`project` 填 `dpackwebnew` 或 `mis-uac`，后者的 `mode` 固定为 `human`。DpackWebNew 支持 `human` 与 `agent`。`env` 填 `UAT` 或 `PRD`，STG 对应 UAT。同一项目、模块、环境和 `group` 构成一组，`name` 是表格显示名称。
 
 `target` 是 SSM 托管节点 ID，`host` 和 `remote` 指定远程数据库主机与端口。`local` 是本地端口，范围为 1024 到 65535。同一时间每个本地端口只能对应一条转发。
 

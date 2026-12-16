@@ -1,7 +1,8 @@
 export type Env = 'UAT' | 'PRD'
 export type Mode = 'human' | 'agent'
+export type Project = 'dpackwebnew' | 'mis-uac'
 export type Route = {
-  id:string; mode:Mode; env:Env; name:string; group:string; host:string; local:number
+  id:string; project:Project; mode:Mode; env:Env; name:string; group:string; host:string; local:number
   remote:number; clients:number|null; status:string; started:number|null; error:string
 }
 export type State = {

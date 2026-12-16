@@ -8,7 +8,7 @@ import time
 import psutil
 import pytest
 from fastapi.testclient import TestClient
-from app.catalog import Catalog
+from app.catalog import Catalog, mis_uac_routes
 from app.main import create_app
 from app.services import credentials, manager, processes
 
@@ -16,6 +16,63 @@ from app.services import credentials, manager, processes
 @pytest.fixture
 def catalog():
     return Catalog.model_validate_json((Path(__file__).parents[1] / "config/connections.example.json").read_text("utf-8"))
+
+
+def test_projects_and_port_layout(catalog):
+    assert len(catalog.routes) == 21
+    assert len({r.local for r in catalog.routes}) == 16
+    agent = [r for r in catalog.routes if r.mode == "agent" and r.env == "UAT"]
+    assert {r.name: r.local for r in agent} == {"SD": 25435, "MD": 25436, "YIMM": 25437}
+    assert len({r.host for r in agent}) == 1
+    legacy = catalog.routes[0].model_dump(exclude={"project"})
+    assert type(catalog.routes[0]).model_validate(legacy).project == "dpackwebnew"
+
+
+def test_project_batch_isolation(catalog, monkeypatch, tmp_path):
+    service = manager.Manager(catalog, credentials.Credentials(tmp_path / "unused"))
+    monkeypatch.setattr(manager, "occupied", lambda _: False)
+    started = threading.Event()
+    monkeypatch.setattr(service, "_start", lambda *_: started.set())
+    ids = ["mis-uac-PRD-MIS", "mis-uac-PRD-UAC"]
+    with pytest.raises(credentials.Failure, match="同一项目"):
+        service.connect([ids[0], "human-PRD-15432-SD"])
+    assert not service.pending
+    service.connect(ids)
+    assert started.wait(2)
+    assert set(service.pending) == set(ids)
+    service.disconnect(ids[:1])
+    assert list(service.pending) == ids[1:]
+    service.shutdown()
+
+
+def test_mis_uac_script_mapping(catalog, tmp_path):
+    for env, suffix in (("UAT", "stg"), ("PRD", "prd")):
+        ident = catalog.identities[env]
+        fields = dict(SSO_PROFILE=ident.source, PROFILE=ident.profile, SSO_REGION=ident.region,
+                      SSO_START_URL=ident.url, SSO_ACCOUNT_ID=ident.account, SSO_ROLE_NAME=ident.role)
+        (tmp_path / f"aws-sso-login-{suffix}.sh").write_text(
+            "".join(f'{k}="{v}"\n' for k, v in fields.items()), encoding="utf-8")
+
+    def script(name, env, host, port):
+        ident = catalog.identities[env]
+        (tmp_path / name).write_text(
+            f"set AWS_PROFILE={ident.profile}\naws ssm start-session --target i-abcdef "
+            f"--region {ident.region} --parameters host={host},portNumber=5432,localPortNumber={port}\n",
+            encoding="utf-8")
+
+    script("1.STG-DB-PSQL-15432.bat", "UAT", "shared.invalid", 15432)
+    script("1.PRD-DB-PSQL-25432-MIS.bat", "PRD", "mis.invalid", 25432)
+    script("1.PRD-DB-PSQL-35432-UAC.bat", "PRD", "uac.invalid", 35432)
+    rows = list(mis_uac_routes(tmp_path, catalog.identities))
+    assert {(r.env, r.name): (r.host, r.local) for r in rows} == {
+        ("UAT", "MIS"): ("shared.invalid", 35435), ("UAT", "UAC"): ("shared.invalid", 35436),
+        ("PRD", "MIS"): ("mis.invalid", 35433), ("PRD", "UAC"): ("uac.invalid", 35434),
+    }
+    script("1.PRD-DB-PSQL-35432-UAC.bat", "PRD", "mis.invalid", 35432)
+    with pytest.raises(ValueError, match="不同 RDS"):
+        list(mis_uac_routes(tmp_path, catalog.identities))
+    with pytest.raises(ValueError, match="登录配置"):
+        list(mis_uac_routes(tmp_path, {**catalog.identities, "UAT": catalog.identities["PRD"]}))
 
 
 def test_refresh_isolated_and_role_checked(catalog, tmp_path, monkeypatch):
@@ -56,7 +113,7 @@ def test_api_boundaries(catalog, tmp_path, monkeypatch):
         assert client.get("/api/state").status_code == 403
         client.headers.update({"x-unite":"example"})
         assert client.get("/api/state", headers={"origin":"http://untrusted.invalid"}).status_code == 403
-        assert client.post("/api/tunnels/start", json={"ids":["human-UAT","agent-PRD"]}).status_code == 409
+        assert client.post("/api/tunnels/start", json={"ids":["human-UAT-15435-default","agent-PRD-25432-SD"]}).status_code == 409
         assert client.post("/api/auth/UAT/check").is_success
         assert client.get("/api/state").json()["auth"]["UAT"]["status"] == "有效"
         assert client.post("/api/tunnels/start", json={"ids":["invalid"]}).status_code == 400

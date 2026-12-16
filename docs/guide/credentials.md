@@ -1,6 +1,6 @@
 # 登录与刷新凭证
 
-人工连接和 Agent 连接共享同一环境的 AWS 登录结果。UAT 与 PRD 使用各自的角色和目标 profile。
+DpackWebNew 的人工和 Agent 连接、MIS 和 UAC 共用同一环境的 AWS 登录结果。STG 对应界面的 UAT。UAT 与 PRD 使用各自的角色和目标 profile。
 
 | 卡片 | 原始脚本 | 登录后更新的内容 |
 | --- | --- | --- |

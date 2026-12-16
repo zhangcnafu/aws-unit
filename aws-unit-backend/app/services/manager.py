@@ -123,8 +123,8 @@ class Manager:
     def connect(self, ids):
         with self.lock:
             routes = [self.routes[key] for key in dict.fromkeys(ids)]
-            if not routes or len({(r.env, r.mode, r.group) for r in routes}) != 1:
-                raise Failure("请选择同一环境、模块和方案的连接")
+            if not routes or len({(r.project, r.env, r.mode, r.group) for r in routes}) != 1:
+                raise Failure("请选择同一项目、环境、模块和方案的连接")
             env = routes[0].env
             if self.auth[env]["status"] in AUTH_BUSY:
                 raise Failure("请等待凭证操作完成")

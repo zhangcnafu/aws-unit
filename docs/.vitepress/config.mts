@@ -14,7 +14,7 @@ export default defineConfig({
       { text: '使用指南', items: [
         { text: '快速开始', link: '/guide/start' },
         { text: '登录与刷新凭证', link: '/guide/credentials' },
-        { text: '人工与 Agent 连接', link: '/guide/connections' },
+        { text: '数据库端口对照表', link: '/guide/connections' },
         { text: '配置与脚本导入', link: '/guide/configuration' },
         { text: '常见问题', link: '/guide/troubleshooting' }
       ] },

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `state.auth`、`state.routes` | 后端快照 | 卡片、角色、连接状态、客户端数量和错误 |
 | `state.logs`、`state.deps` | 后端快照 | 活动记录和依赖检查结果 |
-| `mode`、`env`、`group` | Vue 的 `ref` | 当前模块、环境和方案，初始为人工连接和 UAT |
+| `view`、`env`、`group` | Vue 的 `ref` | 当前项目入口、环境和方案，初始为 DpackWebNew 人工连接和 UAT |
 | `selected`、`detailId`、`drawer` | Vue 的 `ref` | 已选 ID、正在查看的行和抽屉 |
 | `offline`、`updating`、`clock` | 请求过程 | 离线提示、操作按钮禁用、凭证倒计时 |
 
@@ -18,15 +18,17 @@
 
 ```text
 state.routes
-  ├─ 按 mode 和 env 过滤 → scope → 提取方案 → groups
+  ├─ 按 viewOf(route) 和 env 过滤 → scope → 提取方案 → groups
   │                         └─ 按 group 过滤并按端口排序 → rows
   │                                                      └─ 活动行 → currentLive
   └─ 从全部记录提取活动行 → running
 ```
 
+`viewOf()` 将 `project=mis-uac` 的行归入 MIS / UAC，DpackWebNew 按 `mode` 归入人工或 Agent。表格和导航计数共用该映射。
+
 `groups` 优先展示「默认」和「普通端点」。切换范围后，若原方案已不适用，监听器会选取首个可用方案。另一个监听器清空 `selected`，避免把上个环境的 ID 带入下一次操作。
 
-`running` 和 `currentLive` 都将启动中、已启动、检测中计入活动行。左侧计数可以大于当前表格的运行条数。用户从「运行中的隧道」选择某一行时，`focusRow()` 同步设置模块、环境和方案。
+`running` 和 `currentLive` 都将启动中、已启动、检测中计入活动行。左侧计数可以大于当前表格的运行条数。用户从「运行中的隧道」选择某一行时，`focusRow()` 同步设置项目入口、环境和方案，必要时展开 DpackWebNew。
 
 ## 按钮如何调用后端 {#actions}
 
@@ -43,7 +45,7 @@ state.routes
 以 **Agent 连接 → UAT → 一键连接 UAT** 为例，`operate('start', rows)` 提取当前行 ID。沿用原脚本导入规则时，请求体如下。手工配置的 ID 以当前快照为准。
 
 ```json
-{ "ids": ["agent-UAT-25435-default"] }
+{ "ids": ["agent-UAT-25435-SD", "agent-UAT-25436-MD", "agent-UAT-25437-YIMM"] }
 ```
 
 界面只提交 ID。目标主机、端口和 SSM 节点由后端查找。请求成功时可能仍显示 **启动中**，后续通过快照观察监听和客户端状态。对应处理见[后端启动流程](./backend.md#start)。
