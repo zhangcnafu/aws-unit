@@ -13,6 +13,19 @@
 
 已打包的应用自带 Python 运行环境和前端资源。将 `AWS-Unite-v版本号.zip` 解压到当前用户可写的目录，确认 `config\connections.local.json` 已存在。如果只有示例文件，请先[导入脚本或填写配置](./configuration.md)。启动后，可在 EXE 同级的 `logs\activity.log` 中查看活动记录。
 
+## 创建快捷方式
+
+将 ZIP 完整解压到固定位置，运行 `AWS-Unite.exe`。在左侧 **管理** 中选择需要的入口，两个按钮可以分别使用，无需先登录 AWS。
+
+| 按钮 | 当前用户的快捷方式 |
+| --- | --- |
+| 创建桌面快捷方式 | `~\Desktop\AWS Unite.lnk` |
+| 加入开始菜单 | `~\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\AWS Unite.lnk` |
+
+`~` 代表当前 Windows 用户目录。加入开始菜单后，在应用列表中查找 **AWS Unite**。如果希望固定到开始菜单，可在 Windows 中右键该应用并选择固定。
+
+程序目录移动或升级后，请从新位置启动 EXE，再点一次相应按钮更新目标。已有同名文件且并非本应用创建时，程序会提示检查原文件。删除快捷方式只会移除该入口。
+
 ## 第一次连接
 
 1. 双击 `AWS-Unite.exe`。打开左侧 **连接配置**，确认 `aws` 和 `session-manager-plugin` 均已找到。

@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .catalog import Catalog
 from .services.manager import Manager, Failure
+from .services.shortcuts import create_shortcut, FOLDERS
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = Path(sys.executable).parent if FROZEN else Path(__file__).parents[1]
@@ -89,6 +90,18 @@ def create_app(manager, token="", port=8765):
     def state():
         app.state.first_request.set()
         return manager.state()
+
+    @app.post("/api/shortcuts/{location}")
+    def shortcut(location: str):
+        if location not in FOLDERS:
+            raise HTTPException(404, "未知快捷方式位置")
+        try:
+            notice = create_shortcut(location)
+        except Failure as exc:
+            manager.log("快捷方式", f"{location} · {exc}", "error")
+            raise
+        manager.log("快捷方式", notice)
+        return {**manager.state(), "notice": notice}
 
     @app.post("/api/auth/{env}/{action}")
     def auth(env: str, action: str):

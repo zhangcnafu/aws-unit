@@ -11,13 +11,68 @@ import pytest
 from fastapi.testclient import TestClient
 from app.catalog import Catalog, mis_uac_routes
 from app.main import create_app
-from app.services import credentials, manager, processes
+from app.services import credentials, manager, processes, shortcuts
 from app.services.diagnostics import stderr_summary
 
 
 @pytest.fixture
 def catalog():
     return Catalog.model_validate_json((Path(__file__).parents[1] / "config/connections.example.json").read_text("utf-8"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Shell Link")
+def test_user_shortcuts(catalog, tmp_path, monkeypatch):
+    import pythoncom
+    from win32com.shell import shell
+
+    home = tmp_path / "测试用户 User"
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert Path.home() == home
+    destinations = {
+        "desktop": home / "Desktop" / "AWS Unite.lnk",
+        "start-menu": home / "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/AWS Unite.lnk",
+    }
+    service = manager.Manager(catalog, credentials.Credentials(tmp_path / "unused"))
+
+    def check_link(path, target, args, cwd, icon):
+        link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER,
+                                           shell.IID_IShellLink)
+        link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
+        assert Path(link.GetPath(shell.SLGP_RAWPATH)[0]) == target
+        assert link.GetArguments() == args
+        assert Path(link.GetWorkingDirectory()) == cwd
+        assert Path(link.GetIconLocation()[0]) == icon
+
+    with TestClient(create_app(service, "testing"), base_url="http://127.0.0.1:8765") as client:
+        assert client.post("/api/shortcuts/desktop").status_code == 403
+        client.headers.update({"x-unite": "testing"})
+        assert client.post("/api/shortcuts/startup").status_code == 404
+        assert not home.exists()
+        for location, path in destinations.items():
+            result = client.post(f"/api/shortcuts/{location}")
+            assert result.is_success, result.text
+            assert "已创建" in result.json()["notice"]
+            check_link(path, *shortcuts.launch_target())
+
+        exe = tmp_path / "新版 AWS Unite" / "AWS-Unite.exe"
+        exe.parent.mkdir()
+        exe.touch()
+        with monkeypatch.context() as patched:
+            patched.setattr(sys, "frozen", True, raising=False)
+            patched.setattr(sys, "executable", str(exe))
+            assert shortcuts.launch_target() == (exe, "", exe.parent, exe)
+        monkeypatch.setattr(shortcuts, "launch_target", lambda: (exe, "", exe.parent, exe))
+        for location, path in destinations.items():
+            result = client.post(f"/api/shortcuts/{location}")
+            assert result.is_success, result.text
+            assert "已更新" in result.json()["notice"]
+            check_link(path, exe, "", exe.parent, exe)
+        assert set(home.rglob("*.lnk")) == set(destinations.values())
+        destinations["desktop"].write_bytes(b"existing unrelated file")
+        assert client.post("/api/shortcuts/desktop").status_code == 409
+        assert destinations["desktop"].read_bytes() == b"existing unrelated file"
+        assert service.logs[0]["level"] == "error"
+        assert not service.active and not service.logins
 
 
 def test_sso_error_in_activity_and_file(catalog, tmp_path, monkeypatch):

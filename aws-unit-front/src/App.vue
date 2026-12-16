@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElDrawer, ElMessage } from 'element-plus'
 import { Activity, ArrowRight, Bot, Cable, ChevronDown, CircleHelp, ClipboardList, Copy, Database, FileText,
-  Folder, KeyRound, Link2, Monitor, Network, RefreshCw, Settings2, Unplug, Zap } from 'lucide-vue-next'
+  Folder, KeyRound, LayoutGrid, Link2, Monitor, MonitorUp, Network, RefreshCw, Settings2, Unplug, Zap } from 'lucide-vue-next'
 import { request, type Env, type Mode, type Project, type Route, type State } from './api'
 import ConnectionDetails from './ConnectionDetails.vue'
 import { active, clientStatus, modes, projects, tone } from './routeDisplay'
@@ -62,6 +62,7 @@ async function refresh(path='state',ids?:string[]){
   if(path!=='state')updating.value=true
   try{
     const next=await request(path,ids)
+    if(next.notice)ElMessage.success(next.notice)
     if(n===seq){state.value=next; offline.value=false; clock.value=Date.now()}
   }catch(e){
     if(path==='state'){if(n===seq)offline.value=true}
@@ -100,6 +101,10 @@ async function copy(r:Route){
     <button @click="drawer='运行中的隧道'"><Network/>运行中的隧道<b>{{ running.length }}</b></button>
     <button @click="drawer='活动日志'"><ClipboardList/>活动日志</button>
     <button @click="drawer='连接配置'"><Settings2/>连接配置</button>
+    <button :disabled="!state||offline||updating" title="在当前用户的桌面创建或更新 AWS Unite 快捷方式"
+      @click="refresh('shortcuts/desktop')"><MonitorUp/>创建桌面快捷方式</button>
+    <button :disabled="!state||offline||updating" title="在当前用户的开始菜单中创建或更新 AWS Unite 快捷方式"
+      @click="refresh('shortcuts/start-menu')"><LayoutGrid/>加入开始菜单</button>
     <div class="bottom">
       <button @click="drawer='使用帮助'"><CircleHelp/>使用帮助</button>
       <div class="ready"><i :class="offline?'bad':state?'ok':'idle'"></i>{{ offline?'服务离线':state?'本机服务在线':'正在启动' }}<small>v0.1</small></div>
@@ -199,6 +204,7 @@ async function copy(r:Route){
       <h2>2. 选择连接</h2><p>展开 DpackWebNew 或 MIS / UAC，选择人工连接或 Agent 连接。两种连接使用独立端口。切换项目、模块、环境或方案会保留已有隧道。同一端口上切换端点前，请先断开原连接。</p>
       <h2>3. 使用本地地址</h2><p>点击地址即可复制。已启动表示本地监听就绪，已连接表示出现 TCP 连接。数据库认证由客户端完成。</p>
       <h2>4. 退出</h2><p>桌面窗口关闭后会收起至托盘。选择托盘菜单中的「退出」可结束所有托管的隧道。</p>
+      <h2>5. 快捷方式</h2><p>在「管理」中选择「创建桌面快捷方式」或「加入开始菜单」。快捷方式仅对当前用户生效。移动程序目录后，请从新位置启动，再点击对应按钮更新。</p>
     </template>
   </ElDrawer>
 </template>

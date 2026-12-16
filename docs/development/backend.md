@@ -21,6 +21,7 @@
 | 方法与路径 | 后端入口 | 处理内容 |
 | --- | --- | --- |
 | `GET /api/state` | `state()` | 返回 `auth`、`routes`、`logs`、`deps`，检查已知到期时间 |
+| `POST /api/shortcuts/{location}` | `create_shortcut()` | 用 `desktop` 或 `start-menu` 创建或更新当前用户的快捷方式，返回状态快照和 `notice` |
 | `POST /api/auth/{env}/check` | `authenticate()` | 核对实际使用的 profile |
 | `POST /api/auth/{env}/login` | `authenticate(login=True)` | 提交 SSO 登录和凭证刷新任务 |
 | `POST /api/auth/{env}/cancel` | `cancel_login()` | 仅可取消等待授权的任务 |

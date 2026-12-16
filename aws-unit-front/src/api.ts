@@ -6,6 +6,7 @@ export type Route = {
   remote:number; clients:number|null; status:string; started:number|null; error:string
 }
 export type State = {
+  notice?:string
   auth:Record<Env,{status:string; role:string; expires:string|null; checked:number|null; error:string}>
   routes:Route[]
   deps:Record<string,boolean>

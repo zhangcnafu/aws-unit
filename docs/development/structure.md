@@ -27,7 +27,8 @@ aws-unite/
 │  │     ├─ credentials.py       SSO、STS 和凭证写入
 │  │     ├─ diagnostics.py       登录错误摘要与敏感字段过滤
 │  │     ├─ manager.py           任务、批量操作和状态管理
-│  │     └─ processes.py         隧道进程、端口与 TCP 检查
+│  │     ├─ processes.py         隧道进程、端口与 TCP 检查
+│  │     └─ shortcuts.py         当前用户的桌面与开始菜单快捷方式
 │  ├─ config/
 │  │  ├─ connections.example.json  脱敏示例
 │  │  └─ connections.local.json    本机文件，Git 忽略
