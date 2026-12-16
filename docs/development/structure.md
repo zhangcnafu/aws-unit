@@ -25,6 +25,7 @@ aws-unite/
 │  │  ├─ catalog.py              配置模型、校验与脚本导入
 │  │  └─ services/
 │  │     ├─ credentials.py       SSO、STS 和凭证写入
+│  │     ├─ diagnostics.py       登录错误摘要与敏感字段过滤
 │  │     ├─ manager.py           任务、批量操作和状态管理
 │  │     └─ processes.py         隧道进程、端口与 TCP 检查
 │  ├─ config/

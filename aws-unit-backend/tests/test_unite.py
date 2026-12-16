@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 import socket
 import subprocess
@@ -11,11 +12,125 @@ from fastapi.testclient import TestClient
 from app.catalog import Catalog, mis_uac_routes
 from app.main import create_app
 from app.services import credentials, manager, processes
+from app.services.diagnostics import stderr_summary
 
 
 @pytest.fixture
 def catalog():
     return Catalog.model_validate_json((Path(__file__).parents[1] / "config/connections.example.json").read_text("utf-8"))
+
+
+def test_sso_error_in_activity_and_file(catalog, tmp_path, monkeypatch):
+    from app import main
+    logger = logging.getLogger("aws_unite.activity")
+    monkeypatch.setattr(main, "LOGS", tmp_path)
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "level", logging.INFO)
+    monkeypatch.setattr(logger, "propagate", False)
+    main.configure_logging()
+    service = manager.Manager(catalog, credentials.Credentials(tmp_path / "credentials"))
+
+    class Denied:
+        returncode = 254
+
+        def __init__(self, args, **kwargs):
+            assert args[:3] == ["aws", "sso", "login"]
+            assert kwargs["stdout"] == subprocess.DEVNULL
+            kwargs["stderr"].write(
+                b"An error occurred (InvalidRequestException) when calling the CreateToken operation: "
+                b"Request rejected for https://login.example.invalid/?code=hidden-link\n"
+                b"User code: ABCD-EFGH\nSessionToken=hidden-session\n")
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self):
+            return self.returncode
+
+    monkeypatch.setattr(credentials.subprocess, "Popen", Denied)
+    try:
+        service._authenticate("UAT", threading.Event())
+        state = service.state()
+        card = state["auth"]["UAT"]
+        assert card["status"] == "登录失败" and "InvalidRequestException" not in card["error"]
+        last = state["logs"][0]
+        assert last["level"] == "error" and last["name"] == "UAT"
+        log = (tmp_path / "activity.log").read_text("utf-8")
+        assert "ERROR UAT | " + last["message"] in log
+        for part in ("登录失败", "aws sso login", "退出码 254", "InvalidRequestException", "CreateToken", "Request rejected"):
+            assert part in last["message"]
+        for part in ("login.example.invalid", "hidden-link", "ABCD-EFGH", "hidden-session"):
+            assert part not in log and part not in str(state)
+        assert not (tmp_path / "credentials").exists()
+    finally:
+        for handler in logger.handlers:
+            handler.close()
+
+
+@pytest.mark.parametrize("step,expected", [
+    ("export", "aws configure export-credentials"),
+    ("before", "写入前身份校验"),
+    ("after", "写入后身份校验"),
+    ("check", "身份检测"),
+])
+def test_auth_step_errors(catalog, tmp_path, monkeypatch, step, expected):
+    path = tmp_path / "credentials"
+    service = manager.Manager(catalog, credentials.Credentials(path))
+    monkeypatch.setattr(credentials, "login_sso", lambda *_: None)
+    values = dict(AccessKeyId="example", SecretAccessKey="secret-sample", SessionToken="session-sample",
+                  Expiration="2099-01-01T00:00:00Z")
+
+    def run(args, **kwargs):
+        if args[1] == "configure" and step != "export":
+            return subprocess.CompletedProcess(args, 0, json.dumps(values).encode(), b"")
+        if args[1] == "sts" and step == "after" and not path.exists():
+            return subprocess.CompletedProcess(args, 0, b'{"Arn":"role/Example_PRD/user","Account":"000000000000"}', b"")
+        return subprocess.CompletedProcess(args, 255, b"stdout-never-log",
+            b"Unhandled request failure\naws_secret_access_key=secret-sample\nAuthorization: Bearer session-sample")
+
+    monkeypatch.setattr(credentials.subprocess, "run", run)
+    service._authenticate("PRD", None if step == "check" else threading.Event())
+    message = service.state()["logs"][0]["message"]
+    assert expected in message and "退出码 255" in message and "Unhandled request failure" in message
+    assert not any(s in message for s in ("stdout-never-log", "secret-sample", "session-sample"))
+    assert path.exists() == (step == "after")
+
+
+def test_auth_timeouts_and_local_errors(catalog, tmp_path, monkeypatch):
+    service = manager.Manager(catalog, credentials.Credentials(tmp_path / "credentials"))
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("private-command", 25, output=b"private-output", stderr=b"network timeout")
+
+    monkeypatch.setattr(credentials.subprocess, "run", timeout)
+    service._authenticate("UAT", None)
+    message = service.logs[0]["message"]
+    assert "等待上限 25 秒" in message and "network timeout" in message and "private" not in message
+    monkeypatch.setattr(credentials, "login_sso", lambda *_: None)
+    monkeypatch.setattr(credentials, "invoke", lambda *_: b"invalid-private-json")
+    service._authenticate("UAT", threading.Event())
+    assert "JSON 无效" in service.logs[0]["message"] and "private" not in service.logs[0]["message"]
+
+    def denied(*args):
+        raise PermissionError(13, "private-message", "private-path")
+
+    monkeypatch.setattr(credentials, "login_sso", denied)
+    service._authenticate("UAT", threading.Event())
+    message = service.logs[0]["message"]
+    assert "浏览器授权" in message and "PermissionError" in message and "private" not in message
+
+
+def test_stderr_summary():
+    assert "未返回" in stderr_summary(b"")
+    assert "无法解析" in stderr_summary("无法解析域名".encode("gb18030"))
+    assert "已隐藏" in stderr_summary(b'{"AccessKeyId":"private","SecretAccessKey":"private"}')
+    text = stderr_summary(b"\x1b[31mFailed\x1b[0m\r\n123456789012 example@example.invalid\n" + b"word " * 200)
+    assert len(text) <= 501 and "Failed" in text
+    assert not any(s in text for s in ("\n", "\r", "\x1b", "123456789012", "example@"))
+    assert "private" not in stderr_summary(b"Proxy failed: https://user:private@proxy.invalid:123")
+    filtered = stderr_summary(b"An error occurred (InvalidGrantException) when calling the CreateToken operation: "
+                              b"authorization code=private")
+    assert "InvalidGrantException" in filtered and "CreateToken" in filtered and "private" not in filtered
 
 
 def test_projects_and_port_layout(catalog):

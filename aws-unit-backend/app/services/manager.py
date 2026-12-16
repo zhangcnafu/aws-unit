@@ -6,6 +6,7 @@ import threading
 import time
 import psutil
 from .credentials import Credentials, Failure, LoginCancelled, verify
+from .diagnostics import exception_summary
 from .processes import Tunnel, occupied
 
 AUTH_BUSY = ("登录中", "取消中", "刷新中", "检测中")
@@ -111,7 +112,14 @@ class Manager:
             status = "登录失败" if login else "检测失败"
             self.auth[env].update(status="已过期" if error == "凭证已过期" else status,
                                   error=error, checked=time.time(), expires=None)
-            self.log(env, error, "error")
+            stage = "凭证刷新" if login else "身份检测（aws sts get-caller-identity）"
+            if isinstance(exc, Failure):
+                stage = exc.stage or stage
+                detail = exc.diagnostic
+            else:
+                detail = exception_summary(exc)
+            message = " · ".join(part for part in (status, stage, error, detail) if part)
+            self.log(env, message, "error")
 
     def set_row(self, key, status, clients=None, error=""):
         row = self.rows[key]

@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -7,6 +8,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timezone
+from .diagnostics import exception_summary, stderr_summary
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -14,9 +16,35 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 class Failure(Exception):
     """Only curated messages may reach the UI."""
 
+    def __init__(self, message, *, diagnostic=""):
+        super().__init__(message)
+        self.diagnostic = diagnostic
+        self.stage = ""
+
 
 class LoginCancelled(Exception):
     """A pending authorization was cancelled locally."""
+
+
+@contextmanager
+def auth_step(stage):
+    try:
+        yield
+    except LoginCancelled:
+        raise
+    except Failure as exc:
+        if not exc.stage:
+            exc.stage = stage
+        raise
+    except Exception as exc:
+        message = "文件或程序访问被拒绝" if isinstance(exc, PermissionError) else "凭证处理失败"
+        failure = Failure(message, diagnostic=exception_summary(exc))
+        failure.stage = stage
+        raise failure from None
+
+
+def cli_failure(returncode, stderr):
+    return Failure(aws_failure(stderr), diagnostic=f"退出码 {returncode} · {stderr_summary(stderr)}")
 
 
 def login_sso(source, env, cancel, timeout=300):
@@ -35,12 +63,12 @@ def login_sso(source, env, cancel, timeout=300):
             while proc.poll() is None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise Failure("等待浏览器授权超时，请重新登录")
+                    raise Failure("等待浏览器授权超时，请重新登录", diagnostic=f"等待上限 {timeout} 秒")
                 if cancel.wait(min(remaining, 0.15)):
                     raise LoginCancelled()
             if proc.returncode:
                 errors.seek(0)
-                raise Failure(aws_failure(errors.read()))
+                raise cli_failure(proc.returncode, errors.read(16385))
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -61,6 +89,9 @@ def aws_failure(data):
     raw = data.lower()
     for needle, message in [
         (b"expiredtoken", "凭证已过期"), (b"invalidclienttokenid", "凭证无效"),
+        (b"invalidgrant", "SSO 授权已失效，请重新登录"),
+        (b"authorizationpending", "浏览器授权尚未完成"),
+        (b"failed to connect to proxy", "无法连接代理服务器"),
         (b"could not be found", "找不到配置段或插件"), (b"accessdenied", "当前角色没有所需权限"),
         (b"targetnotconnected", "SSM 目标未连接"), (b"address already in use", "端口冲突"),
         (b"unable to locate credentials", "未找到凭证"), (b"could not connect", "无法访问 AWS 服务"),
@@ -78,10 +109,13 @@ def invoke(args, env, timeout=25):
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError:
         raise Failure("未找到 AWS CLI") from None
-    except subprocess.TimeoutExpired:
-        raise Failure("操作超时") from None
+    except subprocess.TimeoutExpired as exc:
+        detail = f"等待上限 {timeout} 秒"
+        if exc.stderr:
+            detail += " · " + stderr_summary(exc.stderr)
+        raise Failure("操作超时", diagnostic=detail) from None
     if result.returncode:
-        raise Failure(aws_failure(result.stderr))
+        raise cli_failure(result.returncode, result.stderr)
     return result.stdout
 
 
@@ -128,7 +162,8 @@ class Credentials:
         if not self.lock.acquire(blocking=False):
             raise Failure("另一环境正在刷新，请稍后重试")
         try:
-            return self._refresh(ident, progress, cancel or threading.Event())
+            with auth_step("准备或清理临时配置"):
+                return self._refresh(ident, progress, cancel or threading.Event())
         finally:
             self.lock.release()
 
@@ -143,28 +178,36 @@ class Credentials:
                 f"sso_region = {ident.region}\nsso_account_id = {ident.account}\n"
                 f"sso_role_name = {ident.role}\nregion = {ident.region}\n", encoding="utf-8")
             env = aws_env(ident, temp, config)
-            login_sso(ident.source, env, cancel)
+            with auth_step("浏览器授权（aws sso login）"):
+                login_sso(ident.source, env, cancel)
             progress("刷新中")
-            creds = json.loads(invoke(["configure", "export-credentials", "--profile",
-                                       ident.source, "--format", "process"], env))
-            expiry = datetime.fromisoformat(creds["Expiration"])
-            if expiry <= datetime.now(timezone.utc):
-                raise Failure("凭证已过期")
-            section = f"[{ident.profile}]\n"
-            for field, key in (("AccessKeyId", "aws_access_key_id"), ("SecretAccessKey", "aws_secret_access_key"),
-                               ("SessionToken", "aws_session_token")):
-                value = creds[field]
-                if not value or any(c.isspace() for c in value):
-                    raise Failure("临时凭证格式异常")
-                section += f"{key} = {value}\n"
-            temp.write_text(section, encoding="utf-8")
-            verify(ident, temp)
-            old = self.path.read_bytes() if self.path.exists() else b""
-            updated = replace_section(old.decode("utf-8-sig"), ident.profile, section).encode("utf-8")
+            with auth_step("导出临时凭证（aws configure export-credentials）"):
+                creds = json.loads(invoke(["configure", "export-credentials", "--profile",
+                                           ident.source, "--format", "process"], env))
+                expiry = datetime.fromisoformat(creds["Expiration"])
+                if expiry <= datetime.now(timezone.utc):
+                    raise Failure("凭证已过期")
+                section = f"[{ident.profile}]\n"
+                for field, key in (("AccessKeyId", "aws_access_key_id"), ("SecretAccessKey", "aws_secret_access_key"),
+                                   ("SessionToken", "aws_session_token")):
+                    value = creds[field]
+                    if not value or any(c.isspace() for c in value):
+                        raise Failure("临时凭证格式异常")
+                    section += f"{key} = {value}\n"
+            with auth_step("写入临时凭证文件"):
+                temp.write_text(section, encoding="utf-8")
+            with auth_step("写入前身份校验（aws sts get-caller-identity）"):
+                verify(ident, temp)
+            with auth_step("读取原凭证文件"):
+                old = self.path.read_bytes() if self.path.exists() else b""
+                updated = replace_section(old.decode("utf-8-sig"), ident.profile, section).encode("utf-8")
             if old:
-                atomic_write(self.path.with_name(self.path.name + ".aws-unite.bak"), old)
-            if (self.path.read_bytes() if self.path.exists() else b"") != old:
-                raise Failure("凭证文件已被其他程序修改，请重试")
-            atomic_write(self.path, updated)
-            verify(ident, self.path)
+                with auth_step("备份原凭证文件"):
+                    atomic_write(self.path.with_name(self.path.name + ".aws-unite.bak"), old)
+            with auth_step("更新本机凭证文件"):
+                if (self.path.read_bytes() if self.path.exists() else b"") != old:
+                    raise Failure("凭证文件已被其他程序修改，请重试")
+                atomic_write(self.path, updated)
+            with auth_step("写入后身份校验（aws sts get-caller-identity）"):
+                verify(ident, self.path)
             return expiry.isoformat()
