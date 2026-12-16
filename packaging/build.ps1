@@ -9,7 +9,8 @@ $projectRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $dist = Join-Path $projectRoot 'dist'
 $installed = $null
 $oldDirectories = @()
-$staging = Join-Path $projectRoot 'build\distribution'
+$buildDir = Join-Path $projectRoot 'build'
+$staging = Join-Path $buildDir 'distribution'
 $clean = Join-Path $staging 'AWS-Unite'
 $previousPath = $env:PYTHONPATH
 $buildLock = $null
@@ -32,7 +33,7 @@ function Remove-UniteOutput([string]$Directory) {
     if (-not $isRelease -and $absolute -ne $clean) {
         throw "拒绝清理非预期目录 $absolute"
     }
-    foreach ($ancestor in @($projectRoot, (Join-Path $projectRoot 'build'), $dist, $staging)) {
+    foreach ($ancestor in @($projectRoot, $buildDir, $dist, $staging)) {
         if (Test-Path -LiteralPath $ancestor) {
             if ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw "拒绝清理通过链接访问的目录 $ancestor"
@@ -62,9 +63,9 @@ function Remove-UniteOutput([string]$Directory) {
 
 Push-Location -LiteralPath $projectRoot
 try {
-    New-Item -ItemType Directory -Path 'build' -Force | Out-Null
+    New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
     try {
-        $buildLock = [IO.File]::Open((Join-Path $projectRoot 'build\packaging.lock'),
+        $buildLock = [IO.File]::Open((Join-Path $buildDir 'packaging.lock'),
             [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     } catch {
         throw '已有打包任务正在运行，请等待完成后重试。'
@@ -124,10 +125,14 @@ try {
     & $python -c "from desktop import logo; logo().save('build/unite.ico')"
     if ($LASTEXITCODE) { throw '生成图标失败' }
     Remove-UniteOutput $clean
+    # PyInstaller resolves resource paths relative to the generated .spec file.
+    $iconPath = Join-Path $buildDir 'unite.ico'
+    $frontDist = Join-Path $projectRoot 'aws-unit-front\dist'
     $options = @(
+        '--specpath', $buildDir,
         '--distpath', $staging,
         '--noconfirm','--windowed','--onedir','--name','AWS-Unite',
-        '--icon','build/unite.ico','--add-data','aws-unit-front/dist:front',
+        '--icon', $iconPath, '--add-data', "${frontDist}:front",
         '--hidden-import','webview.platforms.edgechromium','--hidden-import','pystray._win32',
         '--hidden-import','uvicorn.logging','--hidden-import','uvicorn.loops.asyncio',
         '--hidden-import','uvicorn.protocols.http.h11_impl','--hidden-import','uvicorn.lifespan.on',

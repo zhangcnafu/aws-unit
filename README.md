@@ -47,6 +47,8 @@ aws-unite/
 │  ├─ config/                 连接配置与脱敏模板
 │  └─ tests/                  离线测试
 ├─ docs/                      VitePress 使用和开发文档
+├─ build/                     打包中间文件，含自动生成的 AWS-Unite.spec
+├─ dist/                      版本化的程序目录和 ZIP
 └─ packaging/build.ps1        Windows 桌面打包
 ```
 
@@ -143,4 +145,6 @@ npm run docs:preview
 
 ## 进一步阅读
 
-[快速开始](docs/guide/start.md) · [登录与刷新凭证](docs/guide/credentials.md) · [连接和端口](docs/guide/connections.md) · [排查问题](docs/guide/troubleshooting.md) · [架构与生命周期](docs/development/architecture.md) · [开发、测试与打包](docs/development/building.md)
+**使用指南**　[快速开始](docs/guide/start.md) · [登录与刷新凭证](docs/guide/credentials.md) · [连接和端口](docs/guide/connections.md) · [排查问题](docs/guide/troubleshooting.md)
+
+**开发指南**　[项目技术方案](docs/development/architecture.md) · [目录与代码入口](docs/development/structure.md) · [界面与功能设计](docs/development/design.md) · [前端实现](docs/development/frontend.md) · [后端实现与本地接口](docs/development/backend.md) · [桌面窗口与进程管理](docs/development/desktop.md) · [开发、测试与打包](docs/development/building.md)

@@ -45,6 +45,8 @@ npm.cmd run build
 
 测试使用示例配置、临时凭证文件和本机 TCP 监听进程。覆盖身份不匹配、保留其他凭证段、接口访问限制、端口冲突、启动、客户端接入与进程清理。实际环境的 SSO 和 SSM 可用性需要在有权限的环境中单独验证。
 
+涉及桌面窗口、托盘或子进程的改动，请结合[桌面验收清单](./desktop.md#acceptance)检查。启动检查只验证界面与本机服务之间的请求，无法验证浏览器授权或隧道启动时是否出现终端窗口。
+
 ## 打包与交付
 
 正式构建要求源码、脚本和文档均已提交。`connections.local.json`、日志和构建目录由 Git 忽略，不需要提交。构建期间请避免修改代码或切换提交。脚本不会自动执行 commit 或 push。
@@ -52,6 +54,8 @@ npm.cmd run build
 ```powershell
 pwsh -NoProfile -File packaging/build.ps1
 ```
+
+打包中间文件放在 `build/`，其中 [AWS-Unite.spec](./structure.md) 由 PyInstaller 自动生成。分发时只需使用 `dist/` 下对应版本的 ZIP 或完整程序目录。
 
 ### 版本和 Git 标签
 
@@ -92,7 +96,7 @@ $process = Start-Process -FilePath '.\dist\AWS-Unite-v0.0.1\AWS-Unite.exe' -Argu
 $process.ExitCode
 ```
 
-将路径中的版本替换为本次版本。返回 0 表示前端已向本机服务发出通过验证的状态请求。1 表示启动异常，可查看 EXE 同级 `logs/activity.log` 和 `startup-test.log`。2 表示未收到状态请求，3 表示另一个启动检查正在运行。启动检查不会登录 AWS 或建立隧道。
+将路径中的版本替换为本次版本。返回 0 表示前端已向本机服务发出通过验证的状态请求。1 表示启动异常，可查看 EXE 同级的 `logs/activity.log` 和 `logs/startup-test.log`。2 表示未收到状态请求，3 表示另一个启动检查正在运行。启动检查不会登录 AWS 或建立隧道。
 
 ## 维护 VitePress
 

@@ -19,7 +19,12 @@ export default defineConfig({
         { text: '常见问题', link: '/guide/troubleshooting' }
       ] },
       { text: '开发指南', items: [
-        { text: '架构与生命周期', link: '/development/architecture' },
+        { text: '项目技术方案', link: '/development/architecture' },
+        { text: '目录与代码入口', link: '/development/structure' },
+        { text: '界面与功能设计', link: '/development/design' },
+        { text: '前端实现', link: '/development/frontend' },
+        { text: '后端实现与本地接口', link: '/development/backend' },
+        { text: '桌面窗口与进程管理', link: '/development/desktop' },
         { text: '开发、测试与打包', link: '/development/building' }
       ] }
     ],

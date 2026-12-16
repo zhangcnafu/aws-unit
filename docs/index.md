@@ -12,6 +12,9 @@ hero:
       text: 查看端口对照表
       link: /guide/connections
     - theme: alt
+      text: 开发指南
+      link: /development/architecture
+    - theme: alt
       text: 开发与打包
       link: /development/building
 features:

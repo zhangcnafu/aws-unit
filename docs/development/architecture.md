@@ -1,46 +1,66 @@
-# 架构与生命周期
+# 项目技术方案
 
-一个 Windows 桌面程序承载前端和后端。日常使用只需启动 EXE，开发时可以单独运行 Vue 和 FastAPI。
+AWS Unite 把两项常见操作放进一个 Windows 桌面窗口里。使用者先为 UAT 或 PRD 刷新 AWS 临时凭证，再为数据库客户端或 DBHub 启动本地端口转发。程序负责管理 AWS 会话、进程和端口，数据库名、密码和 SQL 操作由客户端管理。
 
-## 代码放在哪里
+## 从一次连接看整体架构
 
-| 路径 | 职责 |
-| --- | --- |
-| `aws-unit-front/src/App.vue` | 凭证卡片、环境与方案选择、连接表格、活动日志 |
-| `aws-unit-front/src/api.ts` | 本地接口请求、会话令牌和类型定义 |
-| `aws-unit-backend/desktop.py` | pywebview、WebView2、单实例、托盘和服务生命周期 |
-| `aws-unit-backend/app/main.py` | FastAPI、静态资源、本机访问校验和日志 |
-| `aws-unit-backend/app/catalog.py` | 配置模型和现有脚本导入 |
-| `aws-unit-backend/app/services/credentials.py` | SSO、STS、临时凭证导出和凭证文件更新 |
-| `aws-unit-backend/app/services/manager.py` | 凭证任务、隧道队列、状态快照和批量操作 |
-| `aws-unit-backend/app/services/processes.py` | SSM 进程、Windows Job Object 和 TCP 检测 |
+假设使用者在 **Agent 连接 → UAT** 中点了 **一键连接 UAT**。界面会提交一条转发定义。待本机端口 `25435` 开始监听，DBHub 就可以通过原有的数据源配置访问数据库。下面两条路径分别展示操作请求和数据库流量经过的位置。
 
-## Vue 和 pywebview 如何配合
+```text
+操作请求
+  WebView2 中的 Vue 界面
+    ↓ 本机 HTTP /api
+  FastAPI → Manager → AWS CLI → STS 校验身份
+                         └────→ SSM 启动转发会话
+  Manager ← psutil 检查进程、监听端口和 TCP 连接
+    ↓ 状态快照
+  Vue 更新凭证卡片、连接表格和活动日志
 
-1. Python 入口通过 Windows 命名事件检查已有实例。再次启动会请求原实例恢复窗口。
-2. 读取连接配置，在 `127.0.0.1` 分配随机端口，启动 Uvicorn。FastAPI 同时提供 Vue 构建产物和本机接口。
-3. pywebview 创建 WebView2 窗口。Vue 在这个窗口里渲染，使用同源 HTTP 调用 Python。
-4. 首次打开时，界面从 URL 片段获取本次会话令牌，写入 sessionStorage 后清除片段。后端校验 Host、Origin 和 API 请求的 `X-Unite` 请求头。
-5. 点击关闭会隐藏窗口，托盘继续运行。通过托盘退出时关闭本地服务并停止托管隧道。
+数据库流量
+  DBHub → 127.0.0.1:25435 → Session Manager Plugin
+       → SSM 托管节点 → 配置指定的数据库端点
+```
 
-## 本地接口
+数据库流量不经过 FastAPI。界面看到的是本地 TCP 连接数量，数据库认证是否成功要看客户端。人工连接采用相同的转发方式，使用另一组端口。两个模块都由人操作，DBHub MCP 的启动与配置由使用者原有的工具负责。
 
-| 方法与路径 | 作用 |
-| --- | --- |
-| `GET /api/state` | 读取凭证、隧道、最近活动和依赖状态 |
-| `POST /api/auth/{env}/check` | 校验指定环境的现有身份 |
-| `POST /api/auth/{env}/login` | 提交登录和凭证刷新任务 |
-| `POST /api/auth/{env}/cancel` | 终止当前环境等待浏览器授权的登录进程，进入刷新阶段后返回 409 |
-| `POST /api/tunnels/start` | 以 `ids` 数组指定同一模块、环境和方案内的连接 |
-| `POST /api/tunnels/stop` | 取消或停止所选连接 |
-| `POST /api/tunnels/check` | 校验传入的连接 ID，并立即检查所有活动隧道 |
+## 技术选型与分工
 
-登录和启动任务在后台执行，界面约每 1.8 秒获取一次状态。API 不返回临时访问密钥或会话令牌。Agent 连接通过同一套界面和服务运行，无需独立的 Agent API。
+| 部分 | 技术 | 在本项目中的职责 |
+| --- | --- | --- |
+| 交互界面 | Vue 3、TypeScript、Vite | 渲染凭证和连接状态，用类型描述接口数据，构建静态资源 |
+| 组件与图标 | Element Plus、Lucide、CSS | 抽屉、操作反馈、图标、表格和布局 |
+| 本机服务 | Python、FastAPI、Uvicorn、Pydantic | 提供本机接口，校验配置和请求，协调登录与隧道任务 |
+| 桌面窗口 | pywebview、WebView2 | Python 创建原生窗口，WebView2 加载 Vue 页面 |
+| 系统集成 | pystray、Pillow、pywin32、psutil | 托盘图标、单实例、进程清理和 TCP 状态检测 |
+| AWS 访问 | AWS CLI v2、Session Manager Plugin | 完成浏览器授权、凭证导出、身份验证和端口转发 |
+| 文档与分发 | VitePress、PyInstaller | 构建文档站点，将桌面入口、前端资源和 Python 依赖打包 |
 
-## 进程与状态
+原登录脚本的环境参数和转发命令通过[脚本导入器](../guide/configuration.md)生成 JSON。日常运行由 Python 直接调用 AWS CLI，使用者无需再打开多个脚本窗口，也无需为刷新凭证单独安装 Git Bash、`jq` 或 `awk`。
 
-启动前检查端口并预留任务，验证目标 profile 后才调用 `aws ssm start-session`。通过 `AWS-StartPortForwardingSessionToRemoteHost` 指定远程地址、远程端口和本地端口。每条转发对应一个 Windows Job Object，关闭时清理该任务中的进程。
+## 开发与交付 {#runtime}
 
-约每 1.5 秒检查活动进程和 TCP 状态，按进程树归属识别监听端口及已建立的连接。检测不向数据库发送 SQL。批量操作保留各行的结果，失败的行可以单独重试。
+| 项目 | 前后端分开调试 | Windows 桌面版 |
+| --- | --- | --- |
+| 入口 | Vite 与 Uvicorn 分别启动 | 双击 `AWS-Unite.exe` |
+| 界面 | 浏览器访问 `127.0.0.1:5173` | pywebview 创建 WebView2 窗口 |
+| API | Vite 代理 `/api` 到 `127.0.0.1:8765` | Uvicorn 使用随机回环端口，同源提供界面和 API |
+| 前端资源 | Vite 开发服务器 | PyInstaller 内置 Vue 构建产物 |
+| 退出 | 分别停止两个开发服务 | 关闭窗口收起到托盘，选择「退出」结束应用 |
 
-窗口使用 PyInstaller 的 `--windowed` 模式，AWS 子进程使用 `CREATE_NO_WINDOW`。SSO 授权使用系统浏览器。开发者手动启动的 PowerShell、Vite 和 Uvicorn 仍会在终端显示输出。
+桌面版随包携带 Python 运行环境和已构建的界面。运行电脑仍需 WebView2、AWS CLI v2 和 Session Manager Plugin。桌面服务使用的随机端口与固定的数据库转发端口相互独立。
+
+## 哪些数据归谁管理
+
+| 数据 | 保存位置 | 生命周期 |
+| --- | --- | --- |
+| 环境与转发定义 | `config/connections.local.json` | 启动时读取，修改后重启。打包时若文件存在，会随 ZIP 分发 |
+| 临时凭证 | 默认 `~/.aws/credentials` | 手动刷新指定 profile，两个模块共享同一环境的凭证 |
+| 任务与客户端计数 | `Manager` 内存 | 当前进程持有，切换页面不会停止任务 |
+| 活动记录 | 内存与 `logs/activity.log` | 界面保留最近 200 条，文件按大小轮转 |
+
+## 按开发任务阅读
+
+- 第一次接手项目，先看[目录与代码入口](./structure.md)和[界面与功能设计](./design.md)。
+- 排查一次点击为何没有得到预期结果，从[前端请求](./frontend.md)跟到[后端接口及任务状态](./backend.md)。
+- 处理窗口、托盘、终端闪现或退出清理，查看[桌面窗口与进程管理](./desktop.md)。
+- 安装环境、运行测试或交付 ZIP，查看[开发、测试与打包](./building.md)。
