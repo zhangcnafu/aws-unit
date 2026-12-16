@@ -12,6 +12,21 @@ uv pip install --python .venv\Scripts\python.exe -r aws-unit-backend/requirement
 
 前端和 VitePress 使用根目录的 npm 工作区及锁文件。后端依赖声明在 `aws-unit-backend/pyproject.toml`，锁文件还包含测试和打包工具。启动服务前请先[生成本机配置](../guide/configuration.md)。
 
+## 准备 DBHub 运行环境 {#dbhub-runtime}
+
+开发 DBHub 功能时，在 Windows x64 上执行一次以下命令。正式打包会自动执行同一步骤。
+
+```powershell
+pwsh -NoProfile -File packaging/dbhub/prepare-runtime.ps1
+```
+
+1. 脚本优先复用 SHA-256 一致的本机或缓存文件。缺少匹配文件时下载 Node.js 24.22.2 的 Windows x64 可执行文件和许可证并校验。
+2. 按 `packaging/dbhub/package-lock.json` 在 `build/runtime/dbhub` 单独安装 DBHub 1.7.0 及生产依赖。首次安装需要访问 npm 仓库。缓存有效且锁文件未变化时跳过安装。
+3. `build/runtime/versions.json` 记录版本号及依赖锁文件摘要。升级 Node.js 时同时更新 `package.json` 的版本和脚本校验值。升级 DBHub 时更新独立依赖锁，并重新验证启动和重启。
+4. 在 `aws-unit-backend/config/dbhub/DpackWebNew/` 准备本地 `.env`。可复制同目录的 `.env.example` 并填写实际值。源码和桌面版均不依赖全局 dbhub 命令。
+
+该命令不会生成 EXE、ZIP 或版本标签。如果运行依赖损坏，请退出托管的服务，移走 `build/runtime` 并重新运行准备脚本。
+
 ## 前后端分开调试
 
 终端一启动 FastAPI。
@@ -73,9 +88,18 @@ pwsh -NoProfile -File packaging/build.ps1 -Version v0.1.0
 
 ### 目录和 ZIP 内容
 
-程序目录为 `dist/AWS-Unite-v0.0.1/`，压缩包为 `dist/AWS-Unite-v0.0.1.zip`。ZIP 内直接包含 EXE、`_internal`、`config` 和 `release.json`，没有额外的外层文件夹。解压时请选择单独的使用目录。
+程序目录为 `dist/AWS-Unite-v0.0.1/`，压缩包为 `dist/AWS-Unite-v0.0.1.zip`。ZIP 内直接包含 EXE、`_internal`、`runtime`、`config` 和 `release.json`，没有额外的外层文件夹。解压时请选择单独的使用目录。
 
-脚本会将源码目录存在的 `aws-unit-backend/config/connections.local.json` 原样复制进程序目录及 ZIP。不存在时只提供配置模板。Git 标签定位的是代码，本机配置不在标签中。`release.json` 记录版本、提交、构建时间和是否包含本机配置，不记录配置内容。
+| 内容 | 构建行为 |
+| --- | --- |
+| `runtime/` | 携带 Node.js、许可证、DBHub 依赖目录和版本文件 |
+| `config/connections.local.json` | 源码目录存在时复制，始终提供 `connections.example.json` |
+| `config/dbhub/DpackWebNew/` | 从后端同名目录复制 `DBHub.toml`、`.env.example` 和存在的 `.env`，跳过备份文件 |
+| `release.json` | 记录版本、提交、构建时间、`nodeVersion`、`dbhubVersion`、`includesLocalConfig` 和 `includesDbhubEnv` |
+
+::: warning 密码文件
+Git 跟踪了 `.env` 或项目密码文件未命中忽略规则时，脚本会停止。Git 标签不包含本地密码，但程序目录和 ZIP 可包含明文 `.env`，仅限向获授权人员分发。如需无密码版本，打包前把该文件暂存到仓库外的安全位置，确认 `includesDbhubEnv` 为 `false` 后再恢复。旧 ZIP 内容不会随新构建变化。
+:::
 
 构建成功后，完整打包会删除 `dist` 下旧的版本程序目录，包括 `AWS-Unite-v0.0.1`，并兼容清理旧式 `AWS-Unite-v.0.0.1` 和 `AWS-Unite` 目录。旧 ZIP 保留。请在独立的目录日常使用，避免下次打包清理运行日志和配置。
 

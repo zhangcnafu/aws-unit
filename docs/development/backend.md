@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | `GET /api/state` | `state()` | 返回 `auth`、`routes`、`logs`、`deps`、托管服务状态 `dbhub`，检查已知到期时间 |
 | `GET /api/dbhub/dpackwebnew` | `DBHub.snapshot()` | 返回服务、依赖和数据源摘要 |
-| `POST /api/dbhub/dpackwebnew/{action}` | `DBHub.snapshot(action)` | 只接受 `start` 和 `stop`，不接收命令、目录或端口参数 |
+| `POST /api/dbhub/dpackwebnew/{action}` | `DBHub.snapshot(action)` | 支持 `start`、`stop`、`restart`、`open-folder`，命令、目录和端口均由后端决定 |
 | `POST /api/shortcuts/{location}` | `create_shortcut()` | 用 `desktop` 或 `start-menu` 创建或更新当前用户的快捷方式，返回状态快照和 `notice` |
 | `POST /api/auth/{env}/check` | `authenticate()` | 核对实际使用的 profile |
 | `POST /api/auth/{env}/login` | `authenticate(login=True)` | 提交 SSO 登录和凭证刷新任务 |
@@ -45,9 +45,11 @@
 
 ## DBHub MCP 服务
 
-`services/dbhub.py` 从当前用户的 `~/.config/dbhub/DBHub.toml` 提取数据源 ID、本地端口、是否使用 DSN 和工具数量。只检查 `.env` 是否存在及修改时间。DBHub 自己在工作目录中加载变量。接口和日志不返回原始 TOML、DSN、密码或进程输出。
+`app/paths.py` 将 `BASE` 定位到源码的后端目录或打包版 EXE 所在目录。`services/dbhub.py` 从 `BASE/config/dbhub/DpackWebNew/DBHub.toml` 提取数据源 ID、本地端口、是否使用 DSN 和工具数量。只检查 `.env` 是否存在及修改时间。DBHub 自己在工作目录中加载变量。接口和日志不返回原始 TOML、DSN、密码或进程输出。
 
-后端仅开放 `dpackwebnew`。启动前检查 8090 端口，在服务锁内防止重复创建。npm 安装的 DBHub 用 Node.js 直接运行入口脚本，参数固定为 `--transport http --host 127.0.0.1 --port 8090 --config .\DBHub.toml`。隧道和 DBHub 共用 `ManagedProcess` 的隐藏窗口与 Windows Job 回收逻辑。
+后端仅开放 `dpackwebnew`。启动前检查 8090 端口，在服务锁内防止重复创建。从源码的 `build/runtime` 或 EXE 同级的 `runtime` 加载 `node/node.exe`，执行 `dbhub/node_modules/@bytebase/dbhub/dist/index.js`。参数固定为 `--transport http --host 127.0.0.1 --port 8090 --config .\DBHub.toml`。隧道和 DBHub 共用 `ManagedProcess` 的隐藏窗口与 Windows Job 回收逻辑。
+
+`restart` 先检查 TOML 结构和内置环境，检查失败则保留旧进程。检查通过后停止托管进程，再按原参数启动。该检查无法验证数据库密码。`open-folder` 只打开当前项目的配置目录。MIS / UAC 暂未启用，预留端口 8091。
 
 后台巡检进程及 `GET /healthz`。进程存活且返回 200 和 `OK` 才显示已启动。未托管的端口只检测、不接管。离开页面时后台继续巡检，退出应用时只清理自身启动的进程。
 

@@ -20,7 +20,7 @@ $misUac = Join-Path $awsRoot '新系统UAC与MI相关'
 .\.venv\Scripts\python.exe aws-unit-backend/app/catalog.py $uat $prd $agent $misUac
 ```
 
-导入器读取以下文件的文本，不执行原脚本。
+这里的 `$agent` 指向旧的转发脚本目录，仅在导入时使用。运行 DBHub 时读取的是[项目配置目录](./dbhub.md)。导入器读取以下文件的文本，不执行原脚本。
 
 | 目录 | 文件 | 提取内容 |
 | --- | --- | --- |
@@ -57,4 +57,4 @@ $misUac = Join-Path $awsRoot '新系统UAC与MI相关'
 
 `target` 是 SSM 托管节点 ID，`host` 和 `remote` 指定远程数据库主机与端口。`local` 是本地端口，范围为 1024 到 65535。同一时间每个本地端口只能对应一条转发。
 
-本机配置包含内部地址和账号信息，已被 Git 忽略。不要在此文件填写 AWS 密钥、数据库密码或 DBHub 的 `.env` 内容。打包时会将源码目录中已有的 `connections.local.json` 复制到程序目录和 ZIP。解压后核对配置是否适用于目标环境。源码目录没有本机配置时，分发包只提供模板。版本标签只记录代码，本机配置不包含在 Git 标签中。详见[交付说明](../development/building.md)。
+`connections.local.json` 包含内部地址和账号信息，已被 Git 忽略。不要在此文件填写 AWS 密钥、数据库密码或 DBHub 的 `.env` 内容。打包时会将源码目录中已有的 `connections.local.json` 复制到程序目录和 ZIP。缺少此文件时请根据连接模板准备配置。DBHub 的真实 `.env` 单独判断，存在时也会随包分发。两份本机文件均不包含在 Git 标签中。详见[交付说明](../development/building.md)。

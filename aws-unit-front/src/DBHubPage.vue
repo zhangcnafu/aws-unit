@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowUpRight, Copy, Database, FileText, Play, RefreshCw, Server, Square } from 'lucide-vue-next'
-import { dbhub, type DBHubState, type Route } from './api'
+import { ArrowUpRight, Copy, Database, FileText, FolderOpen, Play, RefreshCw, RotateCw, Server, Square } from 'lucide-vue-next'
+import { dbhub, type DBHubAction, type DBHubState, type Route } from './api'
 import { tone } from './routeDisplay'
 
 const props = defineProps<{ routes:Route[]; offline:boolean }>()
@@ -23,7 +23,7 @@ const statusTone = computed(()=>{
 })
 let timer:number
 let sequence=0
-async function load(action?:'start'|'stop', silent=false){
+async function load(action?:DBHubAction, silent=false){
   if(pending.value)return
   const n=++sequence
   if(!silent)pending.value=true
@@ -34,7 +34,11 @@ async function load(action?:'start'|'stop', silent=false){
     issue.value=''
     if(action)emit('change')
   }catch(e){
-    if(n===sequence)issue.value=e instanceof Error ? e.message : '无法读取 DBHub 状态'
+    if(n===sequence){
+      const message=e instanceof Error ? e.message : '无法读取 DBHub 状态'
+      if(action)ElMessage.error(message)
+      else issue.value=message
+    }
   }finally{
     if(!silent)pending.value=false
   }
@@ -64,11 +68,6 @@ async function copy(url:string){
             <div class="muted" v-if="hub.started">PID {{hub.pid}} · {{new Date(hub.started*1000).toLocaleTimeString('zh-CN',{hour12:false})}} 启动</div>
             <div class="muted" v-else>Streamable HTTP · 仅本机访问</div>
           </div>
-          <button v-if="hub.managed" class="halt" :disabled="locked" @click="load('stop')">
-            <Square/>{{hub.status==='启动中'?'取消启动':'停止服务'}}
-          </button>
-          <button v-else class="primary" :disabled="locked || external || hub.status==='端口冲突' || !!hub.configError || !!hub.commandError"
-            @click="load('start')"><Play/>启动服务</button>
         </div>
         <div class="endpoint">
           <span class="muted">MCP 地址</span>
@@ -79,21 +78,35 @@ async function copy(url:string){
         <p v-else-if="hub.status==='启动中'">正在等待 /healthz 返回 200 和 OK…</p>
         <p v-else-if="hub.status==='已启动'">HTTP 健康检查通过。数据库登录结果请在 MCP 客户端验证。</p>
         <p v-else>请先连接需要的 Agent 隧道。启动服务不会自动连接数据库隧道。</p>
+        <div class="actions">
+          <template v-if="hub.managed">
+            <button v-if="hub.status!=='启动中'" class="primary" :disabled="locked || !!hub.configError || !!hub.commandError"
+              @click="load('restart')"><RotateCw/>重启服务</button>
+            <button class="halt" :disabled="locked" @click="load('stop')">
+              <Square/>{{hub.status==='启动中'?'取消启动':'停止服务'}}
+            </button>
+          </template>
+          <button v-else class="primary" :disabled="locked || external || hub.status==='端口冲突' || !!hub.configError || !!hub.commandError"
+            @click="load('start')"><Play/>启动服务</button>
+        </div>
       </article>
       <article>
-        <div class="heading"><FileText/><strong>本机配置</strong></div>
+        <div class="heading"><FileText/><strong>项目配置</strong>
+          <button class="link" :disabled="locked" @click="load('open-folder')"><FolderOpen/>打开配置目录</button>
+        </div>
         <dl>
           <dt>运行目录</dt><dd><code>{{hub.directory}}</code></dd>
           <dt>配置文件</dt><dd>{{hub.config}} · {{hub.configError?'不可用':'已读取'}}</dd>
           <dt>环境变量</dt><dd>.env · {{hub.env?'已找到':'未找到，请核对变量来源'}}</dd>
-          <dt>启动命令</dt><dd>dbhub · {{hub.commandError?'不可用':'已找到'}}</dd>
+          <dt>运行环境</dt><dd v-if="hub.commandError" class="error">内置环境不可用</dd>
+          <dd v-else>内置 · Node.js v{{hub.nodeVersion}} · DBHub v{{hub.dbhubVersion}}</dd>
         </dl>
       </article>
     </section>
     <div v-if="hub.commandError || hub.configError || hub.changed" class="alert" role="alert">
       <div v-if="hub.configError">{{hub.configError}}</div>
       <div v-if="hub.commandError">{{hub.commandError}}</div>
-      <div v-if="hub.changed">配置文件已变更。下方显示磁盘上的配置，停止并重新启动服务后生效。</div>
+      <div v-if="hub.changed">配置文件已变更。下方显示磁盘上的配置，点击「重启服务」后生效。</div>
     </div>
     <section class="panel">
       <div class="logtitle"><Database/>数据源<span class="muted">{{rows.length}} 个数据源 · {{hub.tools}} 个工具</span></div>
@@ -123,6 +136,7 @@ article{min-width:0;display:flex;flex-direction:column;gap:14px}
 .heading,.endpoint{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .heading>svg{color:var(--green);width:19px;height:19px}
 .heading button{margin-left:auto}
+.actions{display:flex;gap:10px;margin-top:auto}
 .halt{color:#aa3924;border-color:#ecd2cc}
 .endpoint{padding:5px 12px;background:#f4f8f8;border-radius:7px;gap:4px 10px}
 .address{color:var(--green);font-size:14px}

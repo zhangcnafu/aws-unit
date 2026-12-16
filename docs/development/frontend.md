@@ -36,7 +36,7 @@ state.routes
 | --- | --- | --- |
 | 刷新状态、定时轮询 | `GET /api/state` | 读取当前快照，不触发 AWS 登录 |
 | DpackWebNew → DBHub MCP | `GET /api/dbhub/dpackwebnew` | 独立页面每 2 秒刷新服务状态和本机配置，结合主快照的 Agent 端口展示隧道状态 |
-| 启动服务、停止服务 | `POST /api/dbhub/dpackwebnew/{action}` | 使用 `start` 或 `stop` 管理该项目的 HTTP 服务 |
+| 启动、停止、重启、打开配置目录 | `POST /api/dbhub/dpackwebnew/{action}` | 使用 `start`、`stop`、`restart` 或 `open-folder`，仅托管进程允许停止和重启 |
 | 凭证卡片的检测状态 | `POST /api/auth/{env}/check` | 用现有凭证调用 STS |
 | 登录或重新登录 | `POST /api/auth/{env}/login` | 提交登录任务并等待浏览器授权 |
 | 取消登录 | `POST /api/auth/{env}/cancel` | 请求结束当前环境的授权等待 |

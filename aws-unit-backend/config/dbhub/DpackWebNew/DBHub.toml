@@ -1,0 +1,305 @@
+# AWS SSM 本地转发由 aws-unit 统一管理，DBHub 使用 Agent 模式的 25432 至 25437 端口。
+# DBHub 多环境数据库配置
+# 数据库密码保存在同目录 .env 中；AWS 凭证继续使用用户目录下的 .aws。
+# UAT、PRD 使用 SSM 隧道和数据库密码登录，此处无需开启 IAM 数据库认证。
+# 首次查询远程环境前，请在 aws-unit 中启动对应环境及业务库的 Agent 转发。
+# 新增数据源后，需要重启 MCP 服务或 Codex，才能发现新增工具。
+
+# 本地 SD 数据库
+[[sources]]
+id = "DpackWebNewSdLocal"
+description = "本地 SD 数据库"
+dsn = "${SdLocalDsn}"
+
+# 本地 MD 数据库
+[[sources]]
+id = "DpackWebNewMdLocal"
+description = "本地 MD 数据库"
+dsn = "${MdLocalDsn}"
+
+# 本地 YIMM 数据库
+[[sources]]
+id = "DpackWebNewYimmLocal"
+description = "本地 YIMM 数据库"
+dsn = "${YimmLocalDsn}"
+
+# UAT 测试环境 SD 数据库
+[[sources]]
+id = "DpackWebNewSdUat"
+description = "UAT 测试环境 SD 数据库，通过 AWS SSM 连接，SQL 执行只读"
+type = "postgres"
+host = "127.0.0.1"
+port = 25435
+database = "yimm_dpackweb_stg_sd"
+user = "dpackweb_stg_sd"
+password = "${UatSdPassword}"
+# 开启加密，但不校验服务器证书；需要校验时使用 verify-ca 并配置 RDS 根证书。
+sslmode = "require"
+# 延迟连接，未启动隧道时仍可启动 MCP 并使用其他环境。
+lazy = true
+connection_timeout = 15
+query_timeout = 180
+pool_max_connections = 2
+
+# UAT 测试环境 MD 数据库
+[[sources]]
+id = "DpackWebNewMdUat"
+description = "UAT 测试环境 MD 数据库，通过 AWS SSM 连接，SQL 执行只读"
+type = "postgres"
+host = "127.0.0.1"
+port = 25436
+database = "yimm_dpackweb_stg_md"
+user = "dpackweb_stg_md"
+password = "${UatMdPassword}"
+# 开启加密，但不校验服务器证书；需要校验时使用 verify-ca 并配置 RDS 根证书。
+sslmode = "require"
+# 延迟连接，未启动隧道时仍可启动 MCP 并使用其他环境。
+lazy = true
+connection_timeout = 15
+query_timeout = 180
+pool_max_connections = 2
+
+# UAT 测试环境 YIMM 数据库
+[[sources]]
+id = "DpackWebNewYimmUat"
+description = "UAT 测试环境 YIMM 数据库，通过 AWS SSM 连接，SQL 执行只读"
+type = "postgres"
+host = "127.0.0.1"
+port = 25437
+database = "yimm_dpackweb_stg_yimm"
+user = "dpackweb_stg_yimm"
+password = "${UatYimmPassword}"
+# 开启加密，但不校验服务器证书；需要校验时使用 verify-ca 并配置 RDS 根证书。
+sslmode = "require"
+# 延迟连接，未启动隧道时仍可启动 MCP 并使用其他环境。
+lazy = true
+connection_timeout = 15
+query_timeout = 180
+pool_max_connections = 2
+
+# PRD 生产环境 SD 数据库
+[[sources]]
+id = "DpackWebNewSdPrd"
+description = "PRD 生产环境 SD 数据库，通过 AWS SSM 连接，SQL 执行只读"
+type = "postgres"
+host = "127.0.0.1"
+port = 25432
+database = "dpackweb_prd_sd"
+user = "dpackweb_prd_sd"
+password = "${PrdSdPassword}"
+# 开启加密，但不校验服务器证书；需要校验时使用 verify-ca 并配置 RDS 根证书。
+sslmode = "require"
+# 延迟连接，未启动隧道时仍可启动 MCP 并使用其他环境。
+lazy = true
+connection_timeout = 15
+query_timeout = 180
+pool_max_connections = 2
+
+# PRD 生产环境 MD 数据库
+[[sources]]
+id = "DpackWebNewMdPrd"
+description = "PRD 生产环境 MD 数据库，通过 AWS SSM 连接，SQL 执行只读"
+type = "postgres"
+host = "127.0.0.1"
+port = 25433
+database = "dpackweb_prd_md"
+user = "dpackweb_prd_md"
+password = "${PrdMdPassword}"
+# 开启加密，但不校验服务器证书；需要校验时使用 verify-ca 并配置 RDS 根证书。
+sslmode = "require"
+# 延迟连接，未启动隧道时仍可启动 MCP 并使用其他环境。
+lazy = true
+connection_timeout = 15
+query_timeout = 180
+pool_max_connections = 2
+
+# PRD 生产环境 YIMM 数据库
+[[sources]]
+id = "DpackWebNewYimmPrd"
+description = "PRD 生产环境 YIMM 数据库，通过 AWS SSM 连接，SQL 执行只读"
+type = "postgres"
+host = "127.0.0.1"
+port = 25434
+database = "dpackweb_prd_yimm"
+user = "dpackweb_prd_yimm"
+password = "${PrdYimmPassword}"
+# 开启加密，但不校验服务器证书；需要校验时使用 verify-ca 并配置 RDS 根证书。
+sslmode = "require"
+# 延迟连接，未启动隧道时仍可启动 MCP 并使用其他环境。
+lazy = true
+connection_timeout = 15
+query_timeout = 180
+pool_max_connections = 2
+
+# 所有数据源显式启用四个内置工具，共 9 × 4 = 36 个 MCP 工具。
+# 本地 SQL 允许读写；UAT / PRD SQL 只读，保留每次最多返回 200 行。
+# 对象检索、执行计划和健康检查不需要额外设置 readonly。
+
+# 本地 SD 数据库：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewSdLocal"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewSdLocal"
+readonly = false
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewSdLocal"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewSdLocal"
+
+# 本地 MD 数据库：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewMdLocal"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewMdLocal"
+readonly = false
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewMdLocal"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewMdLocal"
+
+# 本地 YIMM 数据库：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewYimmLocal"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewYimmLocal"
+readonly = false
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewYimmLocal"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewYimmLocal"
+
+# UAT 测试环境 SD 数据库，通过 AWS SSM 连接，SQL 执行只读：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewSdUat"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewSdUat"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewSdUat"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewSdUat"
+
+# UAT 测试环境 MD 数据库，通过 AWS SSM 连接，SQL 执行只读：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewMdUat"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewMdUat"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewMdUat"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewMdUat"
+
+# UAT 测试环境 YIMM 数据库，通过 AWS SSM 连接，SQL 执行只读：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewYimmUat"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewYimmUat"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewYimmUat"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewYimmUat"
+
+# PRD 生产环境 SD 数据库，通过 AWS SSM 连接，SQL 执行只读：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewSdPrd"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewSdPrd"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewSdPrd"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewSdPrd"
+
+# PRD 生产环境 MD 数据库，通过 AWS SSM 连接，SQL 执行只读：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewMdPrd"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewMdPrd"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewMdPrd"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewMdPrd"
+
+# PRD 生产环境 YIMM 数据库，通过 AWS SSM 连接，SQL 执行只读：启用全部内置工具
+[[tools]]
+name = "search_objects"
+source = "DpackWebNewYimmPrd"
+
+[[tools]]
+name = "execute_sql"
+source = "DpackWebNewYimmPrd"
+readonly = true
+max_rows = 200
+
+[[tools]]
+name = "explain_sql"
+source = "DpackWebNewYimmPrd"
+
+[[tools]]
+name = "health_check"
+source = "DpackWebNewYimmPrd"
+

@@ -1,8 +1,7 @@
-"""Run the current user's DBHub HTTP server without forwarding its secrets."""
+"""Manage the bundled DBHub server with project-local configuration."""
 from http.client import HTTPConnection, HTTPException
+import json
 import os
-from pathlib import Path
-import shutil
 import subprocess
 import threading
 import time
@@ -10,6 +9,7 @@ import tomllib
 
 from .credentials import Failure
 from .processes import ManagedProcess, occupied
+from ..paths import BASE, FROZEN, RUNTIME
 
 HOST = "127.0.0.1"
 PORT = 8090
@@ -17,32 +17,26 @@ CONFIG = "DBHub.toml"
 
 
 def launcher():
-    # Explorer may not have run the PowerShell profile that initializes fnm.
-    roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
-    search = os.pathsep.join([os.environ.get("PATH", ""), str(roaming / "npm"),
-                              str(roaming / "fnm/aliases/default")])
-    cli = shutil.which("dbhub", path=search)
-    if not cli:
-        raise Failure("未找到 dbhub，请安装 DBHub 并将它加入 PATH。")
-    path = Path(cli)
-    if path.suffix.lower() not in (".cmd", ".bat", ".ps1"):
-        return [cli]
-    # Reproduce the npm shim without running a shell or opening a console.
-    entry = path.parent / "node_modules/@bytebase/dbhub/dist/index.js"
-    node = path.parent / "node.exe"
-    runtime = str(node) if node.is_file() else shutil.which("node.exe", path=search)
-    if not runtime:
-        raise Failure("未找到 Node.js，请检查 node.exe 的安装位置和 PATH。")
-    if not entry.is_file():
-        raise Failure("未找到 @bytebase/dbhub 的启动文件，请检查全局安装。")
-    return [runtime, str(entry)]
+    node = RUNTIME / "node/node.exe"
+    package = RUNTIME / "dbhub/node_modules/@bytebase/dbhub"
+    entry = package / "dist/index.js"
+    try:
+        versions = json.loads((RUNTIME / "versions.json").read_text("utf-8-sig"))
+        installed = json.loads((package / "package.json").read_text("utf-8-sig"))
+        if (not node.is_file() or not entry.is_file() or versions["dbhub"] != installed["version"]
+                or not all(isinstance(versions[k], str) and versions[k] for k in ("node", "dbhub"))):
+            raise ValueError
+    except (OSError, ValueError, TypeError, KeyError):
+        hint = "请重新解压完整程序目录。" if FROZEN else "请运行 pwsh -File packaging/dbhub/prepare-runtime.ps1。"
+        raise Failure("内置运行环境不完整或版本不匹配，" + hint) from None
+    return [str(node), str(entry)], versions["node"], versions["dbhub"]
 
 
 def configuration(folder):
     config = folder / CONFIG
     env = folder / ".env"
     info = dict(directory=str(folder), config=CONFIG, env=env.is_file(), sources=[], tools=0,
-                configError="", commandError="")
+                configError="", commandError="", nodeVersion="", dbhubVersion="")
     try:
         data = tomllib.loads(config.read_text(encoding="utf-8-sig"))
         sources = data.get("sources")
@@ -65,7 +59,7 @@ def configuration(folder):
     except (ValueError, RecursionError):
         info.update(sources=[], configError="请检查 DBHub.toml 格式及 [[sources]] 中的 id。")
     try:
-        command = launcher()
+        command, info["nodeVersion"], info["dbhubVersion"] = launcher()
     except Failure as exc:
         command = None
         info["commandError"] = str(exc)
@@ -95,7 +89,7 @@ def healthy():
 
 class DBHub:
     def __init__(self, log):
-        self.folder = Path.home() / ".config/dbhub"
+        self.folder = BASE / "config/dbhub/DpackWebNew"
         self.lock = threading.Lock()
         self.log = log
         self.child = None
@@ -152,6 +146,20 @@ class DBHub:
             if self.closing:
                 raise Failure("应用正在退出")
             info, command = configuration(self.folder)
+            if action == "open-folder":
+                if not self.folder.is_dir():
+                    raise Failure("未找到项目配置目录，请检查程序文件。")
+                try:
+                    os.startfile(self.folder, "explore")
+                except (OSError, AttributeError):
+                    raise Failure("无法打开项目配置目录，请通过资源管理器访问。") from None
+            if action == "restart":
+                if not self.child:
+                    raise Failure("只能重启本应用启动的 DBHub。")
+                if info["configError"] or info["commandError"]:
+                    raise Failure("已保留原服务，请先修复配置或运行环境。")
+                self._stop("已停止")
+                action = "start"
             if action == "stop" and self.child:
                 self._stop("已停止")
             status, error = self.status, self.error

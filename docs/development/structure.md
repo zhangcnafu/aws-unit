@@ -23,6 +23,7 @@ aws-unite/
 │  ├─ desktop.py                 桌面入口、窗口与托盘
 │  ├─ app/
 │  │  ├─ main.py                 应用工厂、路由、中间件、日志
+│  │  ├─ paths.py                源码与桌面版的资源和运行环境路径
 │  │  ├─ catalog.py              配置模型、校验与脚本导入
 │  │  └─ services/
 │  │     ├─ credentials.py       SSO、STS 和凭证写入
@@ -32,6 +33,7 @@ aws-unite/
 │  │     ├─ processes.py         隧道进程、端口与 TCP 检查
 │  │     └─ shortcuts.py         当前用户的桌面与开始菜单快捷方式
 │  ├─ config/
+│  │  ├─ dbhub/DpackWebNew/      DBHub.toml、.env.example 和本机 .env
 │  │  ├─ connections.example.json  脱敏示例
 │  │  └─ connections.local.json    本机文件，Git 忽略
 │  ├─ tests/                     应用与 DBHub 本机测试
@@ -47,9 +49,12 @@ aws-unite/
 ├─ build/                        桌面打包中间文件，Git 忽略
 │  ├─ AWS-Unite.spec             PyInstaller 自动生成的打包配置
 │  ├─ unite.ico                  桌面程序图标
+│  ├─ runtime/                   内置 Node.js、DBHub 与版本信息
 │  └─ distribution/              打包暂存目录
 ├─ dist/                         版本化的程序目录和 ZIP
-├─ packaging/build.ps1           编译、打包、版本和 Git 标签
+├─ packaging/
+│  ├─ dbhub/                     prepare-runtime.ps1 和独立的 npm 依赖锁
+│  └─ build.ps1                  编译、打包、版本和 Git 标签
 ├─ package.json                  npm 工作区及统一命令
 ├─ package-lock.json             前端和文档依赖锁文件
 ├─ README.md                     项目概览和启动说明
@@ -70,7 +75,7 @@ aws-unite/
 
 ## 设计分层与实际文件
 
-当前前端只有一个主界面，页面布局、凭证卡片、连接表格、抽屉开关和响应式状态集中在 `App.vue`。连接详情由 `ConnectionDetails.vue` 展示，表格和抽屉共用 `routeDisplay.ts` 中的显示规则。请求与类型集中在 `api.ts`。如果以后新增独立页面，可以按复用情况再拆分 `views/`、`components/` 和 `stores/`。
+页面布局、凭证卡片、连接表格和抽屉开关集中在 `App.vue`。连接详情由 `ConnectionDetails.vue` 展示。独立的 `DBHubPage.vue` 显示运行环境、项目配置和数据源。页面共用 `routeDisplay.ts` 中的状态规则，请求与类型集中在 `api.ts`。
 
 后端的 API 路由在 `app/main.py`，`Identity`、`Route`、`Catalog` 三个模型在 `app/catalog.py`。隧道的批量调度由 `Manager` 负责，单个进程的启停由 `Tunnel` 负责。这两处是排查隧道行为的入口。
 

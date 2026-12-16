@@ -15,6 +15,7 @@ export type State = {
 }
 
 export type DBHubState = {
+  nodeVersion:string; dbhubVersion:string
   status:string; error:string; managed:boolean; changed:boolean; pid:number|null; started:number|null; url:string
   directory:string; config:string; env:boolean; configError:string; commandError:string
   sources:{id:string; port:number|null; dsn:boolean}[]; tools:number
@@ -28,7 +29,8 @@ if (location.hash) {
 export function request(path='state', ids?:string[]) {
   return send<State>(path, path==='state' ? 'GET':'POST', ids)
 }
-export function dbhub(action?:'start'|'stop') {
+export type DBHubAction = 'start'|'stop'|'restart'|'open-folder'
+export function dbhub(action?:DBHubAction) {
   const path = 'dbhub/dpackwebnew'
   return send<DBHubState>(action ? path+'/'+action : path, action ? 'POST':'GET')
 }

@@ -6,6 +6,10 @@
 
 先查看 Windows 托盘里的 AWS Unite 图标，双击可恢复窗口。若弹出启动失败消息，检查 WebView2 Runtime、EXE 同级的 `_internal` 目录和 `config\connections.local.json`。配置模板不能直接用来连接实际环境。
 
+## DBHub 内置环境不可用或配置未生效
+
+桌面版需要完整解压 `runtime`。源码版请先[准备运行环境](../development/building.md#dbhub-runtime)。打开 **DpackWebNew → DBHub MCP → 打开配置目录**，确认修改的是当前版本使用的 `DBHub.toml` 和 `.env`，然后点击 **重启服务**。如果状态为 **外部服务**，请先在原启动位置处理占用 8090 的服务。详见 [DBHub MCP](./dbhub.md)。
+
 ## 提示缺少运行依赖
 
 在 **连接配置** 中检查 `aws` 和 `session-manager-plugin`。如果刚安装了依赖，确认 PATH 生效后从托盘退出应用，再重新打开。

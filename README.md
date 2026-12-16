@@ -14,7 +14,14 @@
 
 ## DBHub MCP
 
-此功能需要本机已安装 Node.js 和 DBHub，并在当前用户的 `~\.config\dbhub` 下准备好 `DBHub.toml` 和所需的 `.env`。这两个文件由用户自行维护，分发包不包含它们。只使用端口转发时可以跳过这一步。
+桌面版自带 Node.js 24.22.2 和 DBHub 1.7.0，使用者无需全局安装。打开 **DpackWebNew → DBHub MCP → 打开配置目录**，可以直接查看当前程序使用的 `DBHub.toml` 和 `.env`。修改后点击 **重启服务**。
+
+| 运行方式 | 配置目录 | 内置运行环境 |
+| --- | --- | --- |
+| 源码 | `aws-unit-backend/config/dbhub/DpackWebNew/` | `build/runtime/` |
+| 解压后的桌面版 | EXE 同级的 `config/dbhub/DpackWebNew/` | EXE 同级的 `runtime/` |
+
+从旧版升级时，先核对新目录中的文件。若缺少配置，请从 `~\.config\dbhub` 手动复制所需文件。新版本只读取项目目录，原目录中的更改不会自动生效。没有现成的 `.env` 时，可将 `.env.example` 复制为 `.env` 并填写实际值。
 
 先在 **DpackWebNew → Agent 连接** 中启动所需隧道，再到同级的 **DBHub MCP** 页面核对数据源和端口。服务地址为 `http://127.0.0.1:8090/mcp`。服务通过健康检查后，仍需在客户端验证数据库访问。**MIS / UAC** 下的同名入口暂未启用。详见[启动和管理 DBHub MCP](docs/guide/dbhub.md)。
 
@@ -52,7 +59,7 @@
 - DpackWebNew 的 UAT 登录脚本为 `aws-sso-login.sh`，MIS / UAC 使用 `aws-sso-login-stg.sh`，PRD 均使用各自的 `aws-sso-login-prd.sh`。Python 调用 AWS CLI 完成登录、导出临时凭证和 STS 身份校验。刷新只替换目标 profile，在写入前备份已有内容，保留其他配置段。
 - 默认凭证文件为 `~/.aws/credentials`，可通过 `AWS_SHARED_CREDENTIALS_FILE` 指定。备份为同目录的 `credentials.aws-unite.bak`，同样需要保密。登录使用临时配置，保留 `~/.aws/config`。
 - 源码使用 `aws-unit-backend/config/connections.local.json`，打包版使用 EXE 旁的 `config/connections.local.json`。Git 只收录脱敏示例。新机器请按[配置指南](docs/guide/configuration.md)导入脚本或填写模板。
-- 本机配置和日志由 Git 忽略。给其他人使用时，请发送构建生成的 `dist\AWS-Unite-v版本号.zip`，源码目录存在 `connections.local.json` 时，程序目录和 ZIP 都会包含该文件。
+- Git 忽略本机连接配置、真实 `.env` 和日志。打包时若前两项存在，都会复制到程序目录和 ZIP。分发前请核对[分发内容和权限](#打包为-windows-桌面程序)。
 
 ## 查看本地日志
 
@@ -70,12 +77,14 @@ aws-unite/
 ├─ aws-unit-backend/
 │  ├─ desktop.py              pywebview 窗口、托盘、单实例和本机服务
 │  ├─ app/                    FastAPI、登录、隧道管理和状态检测
-│  ├─ config/                 连接配置与脱敏模板
+│  ├─ config/                 连接配置和 dbhub/DpackWebNew 项目配置
 │  └─ tests/                  离线测试
 ├─ docs/                      VitePress 使用和开发文档
 ├─ build/                     打包中间文件，含自动生成的 AWS-Unite.spec
 ├─ dist/                      版本化的程序目录和 ZIP
-└─ packaging/build.ps1        Windows 桌面打包
+└─ packaging/
+   ├─ dbhub/                  内置运行环境准备脚本和独立依赖锁
+   └─ build.ps1               Windows 桌面打包
 ```
 
 Vue 负责界面，pywebview 通过 WebView2 显示界面。桌面版使用随机回环端口和会话令牌。PyInstaller 以窗口模式打包，外部 AWS 命令在后台运行，SSO 授权时会打开浏览器。
@@ -90,7 +99,11 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -r aws-unit-backend/requirements-lock.txt
 ```
 
-完成[连接配置](docs/guide/configuration.md)后，可直接运行桌面版。
+完成[连接配置](docs/guide/configuration.md)后，可从源码运行桌面版。需要 DBHub 时，先准备内置运行环境。此步骤只写入构建缓存，不生成桌面版本。
+
+```powershell
+pwsh -NoProfile -File packaging/dbhub/prepare-runtime.ps1
+```
 
 ```powershell
 npm run build
@@ -107,7 +120,7 @@ npm run build
 
 ## 打包为 Windows 桌面程序
 
-打包会将 Python 后端、Python 运行环境和构建后的 Vue 界面整合为桌面程序。运行电脑无需安装 Python 或 Node.js，仍需安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。
+打包会自动准备或复用 `build/runtime`，将 Node.js、DBHub、Python 后端和 Vue 界面一起分发。首次准备依赖可能需要联网。运行电脑仍需安装 WebView2 Runtime、AWS CLI v2 和 Session Manager Plugin。
 
 先提交源码、脚本和文档改动，再运行打包命令。脚本会检查 Git 状态，确保标签能定位本次构建的代码。由 Git 忽略的本机连接配置不需要提交。
 
@@ -129,15 +142,22 @@ dist/
 └─ AWS-Unite-v0.0.1/
    ├─ AWS-Unite.exe
    ├─ _internal/
+   ├─ runtime/                # node/、dbhub/、versions.json
    ├─ release.json
    └─ config/
       ├─ connections.example.json
-      └─ connections.local.json
+      ├─ connections.local.json     # 本机存在时加入
+      └─ dbhub/DpackWebNew/
+         ├─ DBHub.toml
+         ├─ .env.example
+         └─ .env                    # 本机存在时加入
 ```
 
-源码目录存在 `aws-unit-backend\config\connections.local.json` 时，程序目录和 ZIP 都会包含该文件。它仍由 Git 忽略。`release.json` 记录版本、代码提交和构建时间，不包含配置文件内容。
+**分发前检查密码文件。** 如果源码目录有 `aws-unit-backend/config/dbhub/DpackWebNew/.env`，程序目录和 ZIP 都会包含明文密码。只向有权使用这些数据库凭证的人分发。若需分发无密码版本，构建前将 `.env` 暂存到项目外的安全位置，构建后恢复。已有的历史 ZIP 仍保留原内容。
 
-**分发时发送对应版本的 ZIP 即可。** ZIP 内直接放置 `AWS-Unite.exe`、`_internal`、`config` 和 `release.json`，没有额外的 `AWS-Unite` 目录。请解压到单独的日常使用目录，再双击 EXE。首次启动后，日志写入 EXE 同级的 `logs/activity.log`。
+`connections.local.json` 和真实 `.env` 均由 Git 忽略。提交 `DBHub.toml` 时保留变量引用，`.env.example` 只填变量名。`release.json` 记录版本、提交、构建时间、Node.js 和 DBHub 版本，以及 `includesLocalConfig` 和 `includesDbhubEnv` 两个标记。
+
+**分发时发送对应版本的 ZIP 即可。** ZIP 内直接放置 `AWS-Unite.exe`、`_internal`、`runtime`、`config` 和 `release.json`，没有额外的 `AWS-Unite` 目录。请完整解压到单独的日常使用目录，再双击 EXE。首次启动后，日志写入 EXE 同级的 `logs/activity.log`。
 
 完整打包先在临时目录构建，成功后清理 `dist` 下旧的 `AWS-Unite-v版本号` 程序目录和旧版 `AWS-Unite` 目录，再放入新版本。旧 ZIP 会保留。旧目录中的运行日志和配置会一起删除，请在独立目录日常使用。如果旧版本仍在运行，脚本会提示先从托盘退出。
 

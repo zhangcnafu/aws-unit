@@ -73,6 +73,11 @@ try {
     $commit = git rev-parse --verify HEAD
     if ($LASTEXITCODE) { throw '找不到当前 Git 提交。' }
     $commit = $commit.Trim()
+    $hubConfig = 'aws-unit-backend/config/dbhub/DpackWebNew'
+    $trackedEnv = git ls-files -- ':(glob,icase)**/.env'
+    if ($LASTEXITCODE -or $trackedEnv) { throw '请先确认 Git 未跟踪任何 .env 密码文件，已取消打包。' }
+    git check-ignore -q --no-index -- "$hubConfig/.env"
+    if ($LASTEXITCODE) { throw 'DBHub .env 未被 Git 忽略，已取消打包。' }
     $dirty = git status --porcelain --untracked-files=normal
     if ($LASTEXITCODE) { throw '无法检查 Git 状态。' }
     if ($dirty) {
@@ -118,6 +123,9 @@ try {
     }
     Write-Host "准备构建 $Version，提交 $commit。"
     Assert-UniteDirectoryUnused $clean
+    & (Join-Path $PSScriptRoot 'dbhub/prepare-runtime.ps1')
+    $runtime = Join-Path $buildDir 'runtime'
+    $runtimeVersions = Get-Content -LiteralPath (Join-Path $runtime 'versions.json') -Raw | ConvertFrom-Json
     $python = Join-Path $projectRoot '.venv\Scripts\python.exe'
     npm.cmd run build
     if ($LASTEXITCODE) { throw '前端构建失败' }
@@ -140,6 +148,15 @@ try {
     )
     & $python -m PyInstaller @options
     if ($LASTEXITCODE) { throw '桌面打包失败' }
+    $runtimeOut = Join-Path $clean 'runtime'
+    $nodeOut = Join-Path $runtimeOut 'node'
+    $hubOut = Join-Path $runtimeOut 'dbhub'
+    New-Item -ItemType Directory -Path $nodeOut,$hubOut -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $runtime 'versions.json') -Destination $runtimeOut
+    foreach ($name in @('node.exe','LICENSE')) {
+        Copy-Item -LiteralPath (Join-Path $runtime "node/$name") -Destination $nodeOut
+    }
+    Copy-Item -LiteralPath (Join-Path $runtime 'dbhub/node_modules') -Destination $hubOut -Recurse -Force
     $configDir = Join-Path $clean 'config'
     New-Item -ItemType Directory -Path $configDir -Force | Out-Null
     Copy-Item -LiteralPath 'aws-unit-backend\config\connections.example.json' -Destination $configDir
@@ -150,6 +167,22 @@ try {
     } else {
         Write-Host '未找到本机 connections.local.json，本次仅包含配置模板。'
     }
+    $projectConfig = Join-Path $configDir 'dbhub/DpackWebNew'
+    New-Item -ItemType Directory -Path $projectConfig -Force | Out-Null
+    foreach ($name in @('DBHub.toml','.env.example','.env')) {
+        $sourceFile = Join-Path $hubConfig $name
+        if ($name -eq '.env' -and -not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { continue }
+        if ((Get-Item -LiteralPath $sourceFile -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "请使用普通 DBHub 配置文件：$name"
+        }
+        Copy-Item -LiteralPath $sourceFile -Destination $projectConfig -Force
+    }
+    $includesDbhubEnv = Test-Path -LiteralPath (Join-Path $projectConfig '.env') -PathType Leaf
+    if ($includesDbhubEnv) {
+        Write-Warning '程序目录和 ZIP 均包含 DpackWebNew 的明文 .env，只能分发给获授权人员。'
+    } else {
+        Write-Host '未找到 DpackWebNew 的 .env，本次仅包含 DBHub.toml 和 .env.example。'
+    }
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
 
     # Record the code revision. Local connection settings remain outside Git.
@@ -158,6 +191,9 @@ try {
         commit = $commit
         builtAt = [DateTimeOffset]::Now.ToString('o')
         includesLocalConfig = (Test-Path -LiteralPath (Join-Path $configDir 'connections.local.json'))
+        includesDbhubEnv = $includesDbhubEnv
+        nodeVersion = $runtimeVersions.node
+        dbhubVersion = $runtimeVersions.dbhub
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $clean 'release.json') -Encoding utf8
     $currentCommit = git rev-parse --verify HEAD
     if ($LASTEXITCODE) { throw '无法检查打包结束时的提交。' }

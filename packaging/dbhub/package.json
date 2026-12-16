@@ -1,0 +1,9 @@
+{
+  "name": "aws-unite-dbhub-runtime",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": "24.22.2" },
+  "dependencies": {
+    "@bytebase/dbhub": "1.7.0"
+  }
+}

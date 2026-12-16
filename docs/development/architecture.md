@@ -33,6 +33,7 @@ AWS Unite 在一个 Windows 桌面窗口里管理 AWS 临时凭证、数据库�
 | 桌面窗口 | pywebview、WebView2 | Python 创建原生窗口，WebView2 加载 Vue 页面 |
 | 系统集成 | pystray、Pillow、pywin32、psutil | 托盘图标、单实例、进程清理和 TCP 状态检测 |
 | AWS 访问 | AWS CLI v2、Session Manager Plugin | 完成浏览器授权、凭证导出、身份验证和端口转发 |
+| DBHub MCP | 内置 Node.js 24.22.2、DBHub 1.7.0 | 从项目配置目录启动 HTTP 服务，由客户端直接访问本机 8090 端口 |
 | 文档与分发 | VitePress、PyInstaller | 构建文档站点，将桌面入口、前端资源和 Python 依赖打包 |
 
 原登录脚本的环境参数和转发命令通过[脚本导入器](../guide/configuration.md)生成 JSON。日常运行由 Python 直接调用 AWS CLI，使用者无需再打开多个脚本窗口，也无需为刷新凭证单独安装 Git Bash、`jq` 或 `awk`。
@@ -45,6 +46,7 @@ AWS Unite 在一个 Windows 桌面窗口里管理 AWS 临时凭证、数据库�
 | 界面 | 浏览器访问 `127.0.0.1:5173` | pywebview 创建 WebView2 窗口 |
 | API | Vite 代理 `/api` 到 `127.0.0.1:8765` | Uvicorn 使用随机回环端口，同源提供界面和 API |
 | 前端资源 | Vite 开发服务器 | PyInstaller 内置 Vue 构建产物 |
+| DBHub 运行环境 | 根目录 `build/runtime/` | EXE 同级的 `runtime/` |
 | 退出 | 分别停止两个开发服务 | 关闭窗口收起到托盘，选择「退出」结束应用 |
 
 桌面版随包携带 Python 运行环境和已构建的界面。运行电脑仍需 WebView2、AWS CLI v2 和 Session Manager Plugin。桌面服务使用的随机端口与固定的数据库转发端口相互独立。
@@ -54,6 +56,7 @@ AWS Unite 在一个 Windows 桌面窗口里管理 AWS 临时凭证、数据库�
 | 数据 | 保存位置 | 生命周期 |
 | --- | --- | --- |
 | 环境与转发定义 | `config/connections.local.json` | 启动时读取，修改后重启。打包时若文件存在，会随 ZIP 分发 |
+| DBHub 数据源与密码 | `config/dbhub/DpackWebNew/` | 修改后在项目页重启 DBHub。真实 `.env` 由 Git 忽略，打包时若存在会随 ZIP 分发 |
 | 临时凭证 | 默认 `~/.aws/credentials` | 手动刷新指定 profile，所有项目共享同一环境的凭证 |
 | 任务与客户端计数 | `Manager` 内存 | 当前进程持有，切换页面不会停止任务 |
 | 活动记录 | 内存与 `logs/activity.log` | 界面保留最近 200 条，文件按大小轮转 |

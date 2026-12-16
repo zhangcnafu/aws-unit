@@ -1,9 +1,7 @@
 import logging
 from logging.handlers import RotatingFileHandler
 from contextlib import asynccontextmanager
-from pathlib import Path
 import secrets
-import sys
 import threading
 
 from fastapi import FastAPI, Request, HTTPException
@@ -11,12 +9,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .catalog import Catalog
+from .paths import BASE, FRONT
 from .services.manager import Manager, Failure
 from .services.shortcuts import create_shortcut, FOLDERS
 
-FROZEN = getattr(sys, "frozen", False)
-BASE = Path(sys.executable).parent if FROZEN else Path(__file__).parents[1]
-FRONT = Path(sys._MEIPASS) / "front" if FROZEN else BASE.parent / "aws-unit-front" / "dist"
 CONFIG = BASE / "config" / "connections.local.json"
 LOGS = BASE / "logs"
 activity = logging.getLogger("aws_unite.activity")
@@ -102,7 +98,7 @@ def create_app(manager, token="", port=8765):
 
     @app.post("/api/dbhub/{project}/{action}")
     def dbhub_action(project: str, action: str):
-        if action not in ("start", "stop"):
+        if action not in ("start", "stop", "restart", "open-folder"):
             raise HTTPException(404, "未知 DBHub 操作")
         return project_hub(project).snapshot(action)
 

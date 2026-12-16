@@ -32,14 +32,38 @@ password = "private-password"
 [[tools]]
 name = "query"
 """)
-    monkeypatch.setattr(dbhub, "launcher", lambda: ["dbhub"])
+    monkeypatch.setattr(dbhub, "launcher", lambda: (["dbhub"], "24.22.2", "1.7.0"))
     monkeypatch.setattr(dbhub, "occupied", lambda _: False)
     yield owner
     owner.shutdown()
 
 
+def test_project_layout_and_portable_launcher(tmp_path, monkeypatch):
+    base = tmp_path / "测试 程序"
+    runtime = base / "runtime"
+    monkeypatch.setattr(dbhub, "BASE", base)
+    monkeypatch.setattr(dbhub, "RUNTIME", runtime)
+    assert dbhub.DBHub(Mock()).folder == base / "config/dbhub/DpackWebNew"
+    with pytest.raises(dbhub.Failure):
+        dbhub.launcher()
+    node = runtime / "node/node.exe"
+    entry = runtime / "dbhub/node_modules/@bytebase/dbhub/dist/index.js"
+    for file in [node, entry]:
+        file.parent.mkdir(parents=True)
+        file.touch()
+    (runtime / "versions.json").write_text('{"node":"24.22.2","dbhub":"1.7.0"}')
+    package = entry.parents[1] / "package.json"
+    package.write_text('{"version":"1.7.0"}')
+    assert dbhub.launcher() == ([str(node), str(entry)], "24.22.2", "1.7.0")
+    package.write_text('{"version":"1.6.0"}')
+    with pytest.raises(dbhub.Failure):
+        dbhub.launcher()
+
+
 def test_api_scope_and_redaction(service, monkeypatch):
     start = Mock()
+    explore = Mock()
+    monkeypatch.setattr(dbhub.os, "startfile", explore, raising=False)
     monkeypatch.setattr(dbhub, "ManagedProcess", start)
     url = "/api/dbhub/dpackwebnew"
     with TestClient(create_app(service, "test"), base_url="http://127.0.0.1:8765") as client:
@@ -47,10 +71,14 @@ def test_api_scope_and_redaction(service, monkeypatch):
         assert client.post(url + "/start").status_code == 403
         client.headers.update({"x-unite": "test"})
         assert client.post("/api/dbhub/mis-uac/start").status_code == 404
+        assert client.post("/api/dbhub/mis-uac/open-folder").status_code == 404
+        assert client.post(url + "/open-folder", json={"path":"C:/"}).is_success
+        explore.assert_called_once_with(service.dbhub.folder, "explore")
         assert client.post(url + "/other").status_code == 404
         response = client.get(url)
         assert "private-" not in response.text and "hidden-env" not in response.text
         data = response.json()
+        assert data["nodeVersion"] == "24.22.2" and data["dbhubVersion"] == "1.7.0"
         assert data["env"] and data["tools"] == 1 and data["status"] == "未启动"
         assert data["url"] == "http://127.0.0.1:8090/mcp"
         assert data["sources"] == [{"id":"local", "dsn":True, "port":None},
@@ -74,7 +102,28 @@ def test_external_port_never_managed(service, monkeypatch):
         for action in (None, "start", "stop"):
             result = service.dbhub.snapshot(action)
             assert result["status"] == expected and not result["managed"]
+        with pytest.raises(dbhub.Failure):
+            service.dbhub.snapshot("restart")
     start.assert_not_called()
+
+
+def test_restart_checks_config_before_stopping(service, monkeypatch):
+    hub = service.dbhub
+    old = Mock()
+    new = Mock()
+    new.proc.pid = 323
+    monkeypatch.setattr(dbhub, "ManagedProcess", Mock(side_effect=[old, new]))
+    hub.snapshot("start")
+    config = hub.folder / "DBHub.toml"
+    original = config.read_bytes()
+    config.write_text("not toml")
+    with pytest.raises(dbhub.Failure):
+        hub.snapshot("restart")
+    old.stop.assert_not_called()
+    config.write_bytes(original)
+    result = hub.snapshot("restart")
+    old.stop.assert_called_once()
+    assert result["pid"] == 323 and not result["changed"]
 
 
 def test_lifecycle(service, monkeypatch):
@@ -124,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b'OK')
 HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port')+1])), Handler).serve_forever()
 """
-    monkeypatch.setattr(dbhub, "launcher", lambda: [sys.executable, "-c", server])
+    monkeypatch.setattr(dbhub, "launcher", lambda: ([sys.executable, "-c", server], "test", "test"))
     hub = service.dbhub
     pid = hub.snapshot("start")["pid"]
     assert pid
