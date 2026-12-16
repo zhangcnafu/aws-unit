@@ -11,6 +11,8 @@ aws-unite/
 │  ├─ src/
 │  │  ├─ main.ts                 创建 Vue 应用、加载样式
 │  │  ├─ App.vue                 主界面、交互、筛选和轮询
+│  │  ├─ ConnectionDetails.vue   连接详情抽屉内容与字段标签
+│  │  ├─ routeDisplay.ts         项目、连接类型与状态显示规则
 │  │  ├─ api.ts                  请求封装和 TypeScript 类型
 │  │  └─ style.css               布局、按钮、表格和状态配色
 │  ├─ vite.config.ts             开发端口和 /api 代理
@@ -64,7 +66,7 @@ aws-unite/
 
 ## 设计分层与实际文件
 
-当前前端只有一个主界面，页面布局、凭证卡片、连接表格、抽屉和响应式状态集中在 `App.vue`。请求与类型集中在 `api.ts`。如果以后新增独立页面，可以按复用情况再拆分 `views/`、`components/` 和 `stores/`。
+当前前端只有一个主界面，页面布局、凭证卡片、连接表格、抽屉开关和响应式状态集中在 `App.vue`。连接详情由 `ConnectionDetails.vue` 展示，表格和抽屉共用 `routeDisplay.ts` 中的显示规则。请求与类型集中在 `api.ts`。如果以后新增独立页面，可以按复用情况再拆分 `views/`、`components/` 和 `stores/`。
 
 后端的 API 路由在 `app/main.py`，`Identity`、`Route`、`Catalog` 三个模型在 `app/catalog.py`。隧道的批量调度由 `Manager` 负责，单个进程的启停由 `Tunnel` 负责。这两处是排查隧道行为的入口。
 

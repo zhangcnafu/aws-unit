@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElDrawer, ElMessage } from 'element-plus'
-import { Activity, ArrowRight, Bot, Cable, ChevronDown, CircleHelp, ClipboardList, Copy, Database,
+import { Activity, ArrowRight, Bot, Cable, ChevronDown, CircleHelp, ClipboardList, Copy, Database, FileText,
   Folder, KeyRound, Link2, Monitor, Network, RefreshCw, Settings2, Unplug, Zap } from 'lucide-vue-next'
 import { request, type Env, type Mode, type Project, type Route, type State } from './api'
+import ConnectionDetails from './ConnectionDetails.vue'
+import { active, clientStatus, modes, projects, tone } from './routeDisplay'
 
 const state = ref<State>()
-const projects:Record<Project,string> = { dpackwebnew:'DpackWebNew', 'mis-uac':'MIS / UAC' }
-const modes:Record<Mode,string> = { human:'人工连接', agent:'Agent 连接' }
 const expanded = ref<Record<Project,boolean>>({ dpackwebnew:true, 'mis-uac':true })
 type View = Pick<Route, 'project' | 'mode'>
 const view = ref<View>({project:'dpackwebnew', mode:'human'})
@@ -28,16 +28,16 @@ const scope = computed(()=>state.value?.routes.filter(r=>matches(r,view.value.pr
 const groups = computed(()=>[...new Set(scope.value.map(r=>r.group))].sort((a,b)=>priority(a)-priority(b)))
 function priority(name:string){return ['默认','普通端点'].includes(name)?0:1}
 const rows = computed(()=>scope.value.filter(r=>r.group===group.value).sort((a,b)=>a.local-b.local))
-const active = (r:Route)=>['已启动','启动中','检测中'].includes(r.status)
 const running = computed(()=>state.value?.routes.filter(active) || [])
 const liveCount = (project:Project, mode:Mode)=>running.value.filter(r=>matches(r,project,mode)).length
 const currentLive = computed(()=>rows.value.filter(active))
 const allChecked = computed(()=>rows.value.length>0 && selected.value.length===rows.value.length)
 const busy = (s:string)=>['登录中','取消中','刷新中','检测中'].includes(s)
 const loginPending = computed(()=>Object.values(state.value?.auth ?? {}).some(item=>['登录中','取消中','刷新中'].includes(item.status)))
-const tone = (s:string)=>['有效','已启动'].includes(s)?'ok':
-  ['启动中','检测中','刷新中','登录中','取消中'].includes(s)?'busy':
-  ['启动失败','登录失败','检测失败','端口冲突','已过期'].includes(s)?'bad':'idle'
+function openDetails(row:Route){
+  detailId.value=row.id
+  drawer.value='连接详情'
+}
 function remaining(value:string){
   const min=Math.ceil((Date.parse(value)-clock.value)/60000)
   if(min<=0)return '已到期，请重新检测'
@@ -152,13 +152,19 @@ async function copy(r:Route){
             <tr v-if="!rows.length"><td colspan="6" class="empty">当前项目未配置 {{env}} 连接，请更新 connections.local.json 后重启。</td></tr>
             <tr v-for="row in rows" :key="row.id">
               <td><input v-model="selected" type="checkbox" :value="row.id" :aria-label="row.name"/></td>
-              <td><button class="name" @click="detailId=row.id; drawer='连接详情'"><Database/>{{row.name}}</button></td>
+              <td><button class="name" @click="openDetails(row)"><Database/>{{row.name}}</button></td>
               <td><button class="address" title="复制本地地址" @click="copy(row)">127.0.0.1:{{row.local}} <Copy/></button></td>
               <td><span class="pill" :class="tone(row.status)" :title="row.error"><i></i>{{row.status}}</span></td>
-              <td><span :class="row.clients?'connected':'muted'">{{row.clients===null?(active(row)?'待检测':'—'):row.clients?'已连接 · '+row.clients:'待连接'}}</span></td>
-              <td><button :class="active(row)?'stop':'link'" :disabled="offline||updating" @click="operate(active(row)?'stop':'start',[row])">
-                <Unplug v-if="active(row)"/><Link2 v-else/>{{row.status==='启动中'?'取消':active(row)?'断开':'连接'}}</button>
-                <button class="more" @click="detailId=row.id;drawer='连接详情'">详情</button>
+              <td><span :class="row.clients?'connected':'muted'">{{clientStatus(row)}}</span></td>
+              <td>
+                <div class="rowActions">
+                  <button :class="active(row)?'stop':'link'" :disabled="offline||updating" @click="operate(active(row)?'stop':'start',[row])">
+                    <Unplug v-if="active(row)"/><Link2 v-else/><span>{{row.status==='启动中'?'取消':active(row)?'断开':'连接'}}</span>
+                  </button>
+                  <button class="detailsButton" aria-haspopup="dialog" :aria-label="'查看 '+row.name+' 的连接详情'" @click="openDetails(row)">
+                    <FileText/><span>详情</span>
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -172,15 +178,10 @@ async function copy(r:Route){
     </template>
     <div v-else-if="!offline" class="loading">正在读取本机配置…</div>
   </main>
-  <ElDrawer v-if="state" :model-value="!!drawer" :title="drawer" size="480px" @close="drawer=''">
+  <ElDrawer v-if="state" :model-value="!!drawer" :title="drawer" size="min(480px, 100vw)" @close="drawer=''">
     <template v-if="drawer==='活动日志'"><div class="log" v-for="(item,i) in state.logs" :key="i"><time>{{item.time}}</time><b>{{item.name}}</b><span :class="{error:item.level==='error'}">{{item.message}}</span></div></template>
-    <template v-if="drawer==='连接详情'&&details">
-      <h2>{{details.name}}</h2>
-      <p>{{routeLabel(details)}} · {{details.env}} · {{details.group}} · {{state.auth[details.env].role}}</p>
-      <p>127.0.0.1:{{details.local}} → {{details.host}}:{{details.remote}}</p>
-      <p>{{details.status}} {{details.started?'· '+format(details.started*1000)+' 启动':''}}</p>
-      <p class="error">{{details.error}}</p><button @click="copy(details)"><Copy/>复制本地地址</button>
-    </template>
+    <ConnectionDetails v-if="drawer==='连接详情'&&details" :route="details"
+      :auth="state.auth[details.env]" :offline="offline" @copy-address="copy"/>
     <template v-if="drawer==='运行中的隧道'">
       <p v-if="!running.length">当前没有运行中的隧道。</p>
       <div class="running" v-for="row in running" :key="row.id">

@@ -12,7 +12,7 @@
 | `selected`、`detailId`、`drawer` | Vue 的 `ref` | 已选 ID、正在查看的行和抽屉 |
 | `offline`、`updating`、`clock` | 请求过程 | 离线提示、操作按钮禁用、凭证倒计时 |
 
-`details` 通过 `detailId` 在最新的 `routes` 中查找记录。抽屉打开期间，如果连接从启动中变成已启动，抽屉也会更新。Element Plus 的 `ElDrawer` 承载详情、运行列表、配置、日志和帮助，`ElMessage` 显示短时反馈。
+`details` 通过 `detailId` 在最新的 `routes` 中查找记录。抽屉打开期间，如果连接从启动中变成已启动，抽屉也会更新。`ConnectionDetails.vue` 接收选中行、对应环境的凭证状态和离线标记。表格和详情使用 `routeDisplay.ts` 中的项目名称和状态规则。点击复制时，详情组件通知主界面复制本地地址。Element Plus 的 `ElDrawer` 承载详情、运行列表、配置、日志和帮助，`ElMessage` 显示短时反馈。
 
 ## 从筛选条件到连接范围
 
