@@ -6,12 +6,12 @@ import psutil
 from .credentials import aws_env, aws_failure, Failure, NO_WINDOW
 
 
-def occupied(port):
+def occupied(port, host="127.0.0.1"):
     with socket.socket() as sock:
         if os.name == "nt":
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
-            sock.bind(("127.0.0.1", port))
+            sock.bind((host, port))
             return False
         except OSError:
             return True

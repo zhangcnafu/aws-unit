@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import socket
 import subprocess
 import sys
@@ -33,7 +34,7 @@ password = "private-password"
 name = "query"
 """)
     monkeypatch.setattr(dbhub, "launcher", lambda: (["dbhub"], "24.22.2", "1.7.0"))
-    monkeypatch.setattr(dbhub, "occupied", lambda _: False)
+    monkeypatch.setattr(dbhub, "occupied", lambda *_: False)
     yield owner
     owner.shutdown()
 
@@ -96,9 +97,9 @@ def test_api_scope_and_redaction(service, monkeypatch):
 def test_external_port_never_managed(service, monkeypatch):
     start = Mock()
     monkeypatch.setattr(dbhub, "ManagedProcess", start)
-    monkeypatch.setattr(dbhub, "occupied", lambda _: True)
+    monkeypatch.setattr(dbhub, "occupied", lambda *_: True)
     for healthy, expected in [(False, "端口冲突"), (True, "外部服务")]:
-        monkeypatch.setattr(dbhub, "healthy", lambda: healthy)
+        monkeypatch.setattr(dbhub, "healthy", lambda *_: healthy)
         for action in (None, "start", "stop"):
             result = service.dbhub.snapshot(action)
             assert result["status"] == expected and not result["managed"]
@@ -133,7 +134,7 @@ def test_lifecycle(service, monkeypatch):
     child.proc.pid = 123
     child.proc.poll.return_value = None
     monkeypatch.setattr(dbhub, "ManagedProcess", start)
-    monkeypatch.setattr(dbhub, "healthy", lambda: True)
+    monkeypatch.setattr(dbhub, "healthy", lambda *_: True)
     assert hub.snapshot("start")["status"] == "启动中"
     assert hub.snapshot("start")["pid"] == 123
     start.assert_called_once_with(["dbhub", "--transport", "http", "--host", "127.0.0.1",
@@ -143,7 +144,7 @@ def test_lifecycle(service, monkeypatch):
     assert hub.snapshot()["status"] == "已启动"
     (hub.folder / ".env").unlink()
     assert hub.snapshot()["changed"]
-    monkeypatch.setattr(dbhub, "healthy", lambda: False)
+    monkeypatch.setattr(dbhub, "healthy", lambda *_: False)
     hub.inspect()
     assert hub.snapshot()["status"] == "无响应"
     assert hub.snapshot("stop")["status"] == "已停止"
@@ -159,7 +160,8 @@ def test_lifecycle(service, monkeypatch):
     assert "private-" not in str(service.state())
 
 
-def test_local_health_and_shutdown(service, monkeypatch):
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "0.0.0.0"])
+def test_local_health_and_shutdown(service, monkeypatch, host):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         monkeypatch.setattr(dbhub, "PORT", sock.getsockname()[1])
@@ -171,10 +173,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200 if self.path == '/healthz' else 404)
         self.end_headers()
         self.wfile.write(b'OK')
-HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port')+1])), Handler).serve_forever()
+HTTPServer((sys.argv[sys.argv.index('--host')+1], int(sys.argv[sys.argv.index('--port')+1])), Handler).serve_forever()
 """
     monkeypatch.setattr(dbhub, "launcher", lambda: ([sys.executable, "-c", server], "test", "test"))
     hub = service.dbhub
+    (hub.folder / "http.local.json").write_text(json.dumps({"listen_host": host}))
     pid = hub.snapshot("start")["pid"]
     assert pid
     for _ in range(60):
@@ -186,3 +189,49 @@ HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port')+1])), Handler).se
     service.shutdown()
     assert not psutil.pid_exists(pid)
     assert not hub.child
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "10.191.19.245", "0.0.0.0"])
+def test_http_listen_configuration_and_reload(service, monkeypatch, host):
+    hub = service.dbhub
+    http = hub.folder / "http.local.json"
+    http.write_text(json.dumps({"listen_host": host}))
+    start = Mock()
+    start.return_value.proc.poll.return_value = None
+    monkeypatch.setattr(dbhub, "ManagedProcess", start)
+    result = hub.snapshot("start")
+    client_host = "127.0.0.1" if host == "0.0.0.0" else host
+    assert result["url"] == f"http://{client_host}:8090/mcp"
+    args = start.call_args.args[0]
+    assert args[args.index("--host") + 1] == host
+    other = "127.0.0.1" if host == "10.191.19.245" else "10.191.19.245"
+    http.write_text(json.dumps({"listen_host": other}))
+    assert hub.snapshot()["changed"]
+    # Until restarted, the displayed endpoint and health probe retain the running address.
+    assert hub.snapshot()["url"] == f"http://{client_host}:8090/mcp"
+    health = Mock(return_value=True)
+    monkeypatch.setattr(dbhub, "healthy", health)
+    hub.inspect()
+    health.assert_called_once_with(host)
+    result = hub.snapshot("restart")
+    assert result["url"] == f"http://{other}:8090/mcp"
+    assert not result["changed"]
+    args = start.call_args.args[0]
+    assert args[args.index("--host") + 1] == other
+
+
+@pytest.mark.parametrize("content", ['{"listen_host":"224.0.0.1"}', '{"listen_host":"8.8.8.8"}',
+                                     '{"listen_host":[]}', '[]', 'not json'])
+def test_invalid_http_config_preserves_running_service(service, monkeypatch, content):
+    hub = service.dbhub
+    start = Mock()
+    monkeypatch.setattr(dbhub, "ManagedProcess", start)
+    hub.snapshot("start")
+    (hub.folder / "http.local.json").write_text(content)
+    with pytest.raises(dbhub.Failure, match="http.local.json"):
+        hub.snapshot("restart")
+    start.return_value.stop.assert_not_called()
+    assert hub.snapshot()["changed"]
+    hub.snapshot("stop")
+    assert hub.snapshot("start")["status"] == "启动失败"
+    assert start.call_count == 1

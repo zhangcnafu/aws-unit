@@ -1,6 +1,7 @@
 """Manage the bundled DBHub server with project-local configuration."""
 from http.client import HTTPConnection, HTTPException
 import json
+from ipaddress import IPv4Address
 import os
 import subprocess
 import threading
@@ -14,6 +15,7 @@ from ..paths import BASE, FROZEN, RUNTIME
 HOST = "127.0.0.1"
 PORT = 8090
 CONFIG = "DBHub.toml"
+HTTP_CONFIG = "http.local.json"
 
 
 def launcher():
@@ -36,7 +38,7 @@ def configuration(folder):
     config = folder / CONFIG
     env = folder / ".env"
     info = dict(directory=str(folder), config=CONFIG, env=env.is_file(), sources=[], tools=0,
-                configError="", commandError="", nodeVersion="", dbhubVersion="")
+                configError="", commandError="", nodeVersion="", dbhubVersion="", listenHost=HOST)
     try:
         data = tomllib.loads(config.read_text(encoding="utf-8-sig"))
         sources = data.get("sources")
@@ -59,6 +61,21 @@ def configuration(folder):
     except (ValueError, RecursionError):
         info.update(sources=[], configError="请检查 DBHub.toml 格式及 [[sources]] 中的 id。")
     try:
+        http = folder / HTTP_CONFIG
+        if http.exists():
+            settings = json.loads(http.read_text(encoding="utf-8-sig"))
+            if not isinstance(settings, dict):
+                raise ValueError
+            host = settings.get("listen_host", HOST)
+            if not isinstance(host, str):
+                raise ValueError
+            address = IPv4Address(host)
+            if address.is_multicast or not address.is_private:
+                raise ValueError
+            info["listenHost"] = str(address)
+    except (OSError, ValueError, RecursionError):
+        info["configError"] = "请检查 http.local.json：listen_host 须为本机的 IPv4 内网或回环地址，或 0.0.0.0。"
+    try:
         command, info["nodeVersion"], info["dbhubVersion"] = launcher()
     except Failure as exc:
         command = None
@@ -72,11 +89,11 @@ def modified(folder):
             return path.stat().st_mtime_ns
         except OSError:
             return None
-    return mtime(folder / CONFIG), mtime(folder / ".env")
+    return mtime(folder / CONFIG), mtime(folder / ".env"), mtime(folder / HTTP_CONFIG)
 
 
-def healthy():
-    connection = HTTPConnection(HOST, PORT, timeout=0.5)
+def healthy(host=HOST):
+    connection = HTTPConnection(HOST if host == "0.0.0.0" else host, PORT, timeout=0.5)
     try:
         connection.request("GET", "/healthz")
         with connection.getresponse() as response:
@@ -93,6 +110,7 @@ class DBHub:
         self.lock = threading.Lock()
         self.log = log
         self.child = None
+        self.host = HOST
         self.started = None
         self.status = "未启动"
         self.error = ""
@@ -116,7 +134,7 @@ class DBHub:
             if code is not None:
                 status = "启动失败" if self.status == "启动中" else "异常退出"
                 self._stop(status, f"进程退出码 {code}，请检查 DBHub.toml、.env 和数据源连接。")
-            elif healthy():
+            elif healthy(self.host):
                 self._update("已启动")
             elif self.status != "启动中":
                 self._update("无响应", "HTTP 健康检查失败，服务进程仍在运行。")
@@ -128,7 +146,7 @@ class DBHub:
         if issue:
             self._update("启动失败", issue)
             return
-        args = [*command, "--transport", "http", "--host", HOST, "--port", str(PORT),
+        args = [*command, "--transport", "http", "--host", info["listenHost"], "--port", str(PORT),
                 "--config", r".\DBHub.toml"]
         try:
             # DBHub loads .env itself. Its console output can contain credentials.
@@ -136,6 +154,7 @@ class DBHub:
         except (OSError, Failure) as exc:
             self._update("启动失败", str(exc) if isinstance(exc, Failure) else "无法启动 DBHub，请检查安装及执行权限。")
             return
+        self.host = info["listenHost"]
         self.started = time.time()
         self.loaded = modified(self.folder)
         self.deadline = time.monotonic() + 45
@@ -157,24 +176,26 @@ class DBHub:
                 if not self.child:
                     raise Failure("只能重启本应用启动的 DBHub。")
                 if info["configError"] or info["commandError"]:
-                    raise Failure("已保留原服务，请先修复配置或运行环境。")
+                    raise Failure(f'已保留原服务。{info["configError"] or info["commandError"]}')
                 self._stop("已停止")
                 action = "start"
             if action == "stop" and self.child:
                 self._stop("已停止")
             status, error = self.status, self.error
-            if not self.child and occupied(PORT):
-                if healthy():
+            if not self.child and occupied(PORT, info["listenHost"]):
+                if healthy(info["listenHost"]):
                     status, error = "外部服务", ""
                 else:
                     status, error = "端口冲突", f"本机 {PORT} 端口不可用，请检查占用程序。"
             elif action == "start" and not self.child:
                 self._start(command, info)
                 status, error = self.status, self.error
+            address = self.host if self.child else info["listenHost"]
+            client_host = HOST if address == "0.0.0.0" else address
             return dict(info, status=status, error=error, managed=bool(self.child),
                         changed=bool(self.child) and self.loaded != modified(self.folder),
                         pid=self.child.proc.pid if self.child else None, started=self.started,
-                        url=f"http://{HOST}:{PORT}/mcp")
+                        url=f"http://{client_host}:{PORT}/mcp")
 
     def shutdown(self):
         with self.lock:

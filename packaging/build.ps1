@@ -169,9 +169,9 @@ try {
     }
     $projectConfig = Join-Path $configDir 'dbhub/DpackWebNew'
     New-Item -ItemType Directory -Path $projectConfig -Force | Out-Null
-    foreach ($name in @('DBHub.toml','.env.example','.env')) {
+    foreach ($name in @('DBHub.toml','http.example.json','http.local.json','.env.example','.env')) {
         $sourceFile = Join-Path $hubConfig $name
-        if ($name -eq '.env' -and -not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { continue }
+        if ($name -in @('.env','http.local.json') -and -not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { continue }
         if ((Get-Item -LiteralPath $sourceFile -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "请使用普通 DBHub 配置文件：$name"
         }
